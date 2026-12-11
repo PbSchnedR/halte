@@ -45,7 +45,10 @@ object SetupChecks {
         add(accessibility(context))
         val brand = Build.MANUFACTURER.lowercase()
         when {
-            brand in XIAOMI -> add(xiaomiPopups(context))
+            brand in XIAOMI -> {
+                add(xiaomiAutostart(context))
+                add(xiaomiPopups(context))
+            }
             brand in RESTRICTIVE -> add(vendorManual(brand))
         }
         add(battery(context))
@@ -59,8 +62,8 @@ object SetupChecks {
             enabled && running -> CheckStatus.OK to
                 "Le service tourne : Halte voit quand une app s'ouvre."
             enabled -> CheckStatus.MISSING to
-                "Le service est coché mais le téléphone l'a arrêté. Désactive-le puis réactive-le, " +
-                "et mets la batterie de Halte sur « Sans restriction » pour qu'il ne soit plus coupé."
+                "Le service est coché mais le téléphone l'a arrêté, souvent en fermant Halte depuis les apps récentes. " +
+                "Règle d'abord les points ci-dessous (démarrage automatique, batterie), puis désactive et réactive le service."
             else -> CheckStatus.MISSING to
                 "Sans lui, Halte ne peut pas savoir qu'une app s'ouvre. Dans la liste, ouvre « Applis téléchargées » puis Halte. " +
                 "Si Android affiche « Paramètre restreint » : Paramètres, Applications, Halte, menu aux trois points en haut à droite, " +
@@ -98,6 +101,29 @@ object SetupChecks {
             level = CheckLevel.REQUIRED,
             actionLabel = "Ouvrir les autorisations",
             action = ::openXiaomiPermissions,
+        )
+    }
+
+    /**
+     * MIUI / HyperOS "Autostart" (custom app op 10008). When it is denied, clearing Halte from the recent apps
+     * kills the accessibility service and the system is not allowed to start it again: Settings then shows
+     * the service as "not working" until it is toggled. Seen on a Redmi with HyperOS / Android 14.
+     */
+    private fun xiaomiAutostart(context: Context): SetupCheck {
+        val allowed = miuiOpAllowed(context, OP_AUTO_START)
+        return SetupCheck(
+            id = "autostart",
+            title = "Démarrage automatique",
+            body = when (allowed) {
+                true -> "Autorisé : le téléphone relance Halte si tu le fermes depuis les apps récentes."
+                false -> "Sur Xiaomi, sans lui, fermer Halte depuis les apps récentes arrête le service pour de bon. " +
+                    "Active « Démarrage automatique » pour Halte."
+                null -> "Halte n'arrive pas à le vérifier sur ce téléphone. Dans les infos de l'app, active « Démarrage automatique »."
+            },
+            status = when (allowed) { true -> CheckStatus.OK; false -> CheckStatus.MISSING; null -> CheckStatus.UNKNOWN },
+            level = CheckLevel.REQUIRED,
+            actionLabel = "Ouvrir le démarrage auto",
+            action = ::openXiaomiAutostart,
         )
     }
 
@@ -143,13 +169,15 @@ object SetupChecks {
         )
     }
 
+    private fun xiaomiBackgroundStartAllowed(context: Context) = miuiOpAllowed(context, OP_BACKGROUND_START_ACTIVITY)
+
     /** null = could not read it (hidden API refused, or not MIUI after all). */
-    private fun xiaomiBackgroundStartAllowed(context: Context): Boolean? = runCatching {
+    private fun miuiOpAllowed(context: Context, op: Int): Boolean? = runCatching {
         val ops = context.getSystemService(AppOpsManager::class.java)
         val method = AppOpsManager::class.java.getMethod(
             "checkOpNoThrow", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java
         )
-        val mode = method.invoke(ops, OP_BACKGROUND_START_ACTIVITY, Process.myUid(), context.packageName) as Int
+        val mode = method.invoke(ops, op, Process.myUid(), context.packageName) as Int
         mode == AppOpsManager.MODE_ALLOWED
     }.getOrNull()
 
@@ -158,6 +186,12 @@ object SetupChecks {
             .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
             .putExtra("extra_pkgname", context.packageName)
         if (!open(context, editor)) openAppDetails(context)
+    }
+
+    private fun openXiaomiAutostart(context: Context) {
+        val manager = Intent()
+            .setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        if (!open(context, manager)) openAppDetails(context)
     }
 
     @SuppressLint("BatteryLife") // Halte must keep running to be useful; not distributed on Play.
@@ -179,5 +213,6 @@ object SetupChecks {
         false
     }
 
+    private const val OP_AUTO_START = 10008
     private const val OP_BACKGROUND_START_ACTIVITY = 10021
 }
