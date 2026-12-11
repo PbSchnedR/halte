@@ -24,10 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -44,6 +44,9 @@ import app.halte.data.OpenAttempt
 import app.halte.data.Outcome
 import app.halte.data.formatDuration
 import app.halte.data.startOfDayMillis
+import app.halte.setup.SetupCheck
+import app.halte.setup.blocking
+import app.halte.setup.needsAttention
 import app.halte.ui.components.AppIcon
 import app.halte.ui.components.Chip
 import app.halte.ui.components.CircleIconButton
@@ -60,10 +63,9 @@ fun HomeScreen(
     rules: List<AppRule>,
     week: List<OpenAttempt>,
     usageToday: Map<String, Long>,
-    watcherOn: Boolean,
     usageOn: Boolean,
-    onEnableWatcher: () -> Unit,
-    onEnableUsage: () -> Unit,
+    checks: List<SetupCheck>,
+    onSetup: () -> Unit,
     onStats: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
@@ -105,6 +107,8 @@ fun HomeScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Halte", style = Halte.type.headline, color = onTone, modifier = Modifier.weight(1f))
+                CircleIconButton(Icons.Rounded.Tune, "Réglages du téléphone", onSetup, tint = onTone, container = onTone.copy(alpha = 0.1f))
+                Spacer(Modifier.width(10.dp))
                 CircleIconButton(Icons.Rounded.BarChart, "Statistiques", onStats, tint = onTone, container = onTone.copy(alpha = 0.1f))
             }
         }
@@ -124,25 +128,22 @@ fun HomeScreen(
             }
         }
 
-        if (!watcherOn) item {
+        // Shown above everything else: if this is not right, nothing else on the screen matters.
+        val blocking = checks.blocking
+        val attention = checks.needsAttention
+        if (attention.isNotEmpty()) item {
             SetupCard(
-                icon = Icons.Rounded.TouchApp,
-                title = "Active Halte",
-                body = "Autorise le service d'accessibilité « Halte » pour que les apps choisies passent par la pause. " +
-                    "Si Android dit « paramètre restreint » : Infos de l'appli, menu en haut à droite, Autoriser les paramètres restreints.",
-                action = "Ouvrir les réglages",
-                urgent = true,
-                onAction = onEnableWatcher,
-            )
-        }
-        if (!usageOn) item {
-            SetupCard(
-                icon = Icons.Rounded.HourglassBottom,
-                title = "Voir ton temps d'écran",
-                body = "Optionnel. Avec l'accès aux données d'utilisation, Halte affiche le temps passé dans chaque app.",
-                action = "Autoriser",
-                urgent = false,
-                onAction = onEnableUsage,
+                icon = if (blocking.isNotEmpty()) Icons.Rounded.PriorityHigh else Icons.Rounded.Tune,
+                title = if (blocking.isNotEmpty()) "Halte ne peut pas se déclencher" else "${attention.size} réglage${if (attention.size > 1) "s" else ""} à vérifier",
+                body = if (blocking.isNotEmpty()) {
+                    "Il manque : " + blocking.joinToString(", ") { it.title.lowercase() } + ". Tant que ce n'est pas réglé, tes apps s'ouvrent sans pause."
+                } else {
+                    "Halte fonctionne, mais ton téléphone peut l'arrêter sans prévenir : " +
+                        attention.joinToString(", ") { it.title.lowercase() } + "."
+                },
+                action = "Voir les réglages",
+                urgent = blocking.isNotEmpty(),
+                onAction = onSetup,
             )
         }
 

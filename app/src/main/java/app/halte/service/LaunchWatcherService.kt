@@ -29,6 +29,7 @@ class LaunchWatcherService : AccessibilityService() {
     private var lastForeground: String? = null
 
     override fun onServiceConnected() {
+        running = true
         scope.launch {
             HalteDatabase.get(this@LaunchWatcherService).dao().observeRules().collect { list ->
                 rules = list.filter { it.enabled }.associateBy { it.packageName }
@@ -45,8 +46,9 @@ class LaunchWatcherService : AccessibilityService() {
         // activities too. Treat them as overlays: coming back from one is not "opening" the app.
         if (pkg in OVERLAY_PACKAGES) return
         // Keyboards, notification shade, toasts and in-app dialogs also fire this event.
-        // Only a real activity means the user switched app.
-        if (!isActivity(pkg, cls)) return
+        // Only a real activity means the user switched app, except for guarded apps: some report
+        // a class name that is not a resolvable activity, and missing them is worse than an extra pause.
+        if (!isActivity(pkg, cls) && rules[pkg] == null) return
         if (pkg == lastForeground) return
         lastForeground = pkg
 
@@ -66,12 +68,22 @@ class LaunchWatcherService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        running = false
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        running = false
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
+        /** True while the system has this service bound in our process. Lets the UI spot a ticked-but-killed service. */
+        @Volatile var running = false
+            private set
+
         private val OVERLAY_PACKAGES = setOf(
             "android",
             "com.android.intentresolver",

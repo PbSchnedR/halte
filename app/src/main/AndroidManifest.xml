@@ -7,6 +7,9 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Asks to be left out of battery optimisation, so the system does not kill the service. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Lets the app see every app that has a launcher icon (Android 11+ package visibility),
          without the Play-restricted QUERY_ALL_PACKAGES permission. -->
     <queries>

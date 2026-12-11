@@ -30,7 +30,8 @@ import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
 import app.halte.data.UsageTime
 import app.halte.data.startOfDayMillis
-import app.halte.service.LaunchWatcherService
+import app.halte.setup.SetupChecks
+import app.halte.setup.blocking
 import app.halte.ui.theme.HalteTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
 private const val HOME = "home"
 private const val PICKER = "picker"
 private const val STATS = "stats"
+private const val SETUP = "setup"
 private const val CONFIG = "config:"
 
 @Composable
@@ -62,11 +64,12 @@ private fun HalteApp() {
         value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
 
-    var watcherOn by remember { mutableStateOf(LaunchWatcherService.isEnabled(context)) }
+    // Re-run on every return to the app: the user just came back from a system settings page.
+    var checks by remember { mutableStateOf(SetupChecks.run(context)) }
     var usageOn by remember { mutableStateOf(UsageTime.hasAccess(context)) }
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        watcherOn = LaunchWatcherService.isEnabled(context)
+        checks = SetupChecks.run(context)
         usageOn = UsageTime.hasAccess(context)
         resumes++
     }
@@ -84,7 +87,8 @@ private fun HalteApp() {
         context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    var route by rememberSaveable { mutableStateOf(HOME) }
+    // Onboarding: on a fresh launch with something required missing, start on the checklist.
+    var route by rememberSaveable { mutableStateOf(if (checks.blocking.isNotEmpty()) SETUP else HOME) }
     BackHandler(enabled = route != HOME) { route = HOME }
 
     AnimatedContent(
@@ -98,14 +102,14 @@ private fun HalteApp() {
                 rules = rules,
                 week = week,
                 usageToday = usageToday,
-                watcherOn = watcherOn,
                 usageOn = usageOn,
-                onEnableWatcher = { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                onEnableUsage = { openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                checks = checks,
+                onSetup = { route = SETUP },
                 onStats = { route = STATS },
                 onAdd = { route = PICKER },
                 onEdit = { route = CONFIG + it },
             )
+            r == SETUP -> SetupScreen(checks = checks, onBack = { route = HOME })
             r == PICKER -> PickerScreen(
                 apps = apps,
                 guarded = rules.map { it.packageName }.toSet(),
