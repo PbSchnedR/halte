@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import app.halte.Diagnostics
 import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
 import app.halte.friction.FrictionActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,7 +23,11 @@ import kotlinx.coroutines.launch
  */
 class LaunchWatcherService : AccessibilityService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // An error here must never take the service down: Android would then mark it "not working".
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, e -> Diagnostics.record(this, "Service : lecture des règles", e) }
+    )
 
     @Volatile private var rules: Map<String, AppRule> = emptyMap()
 
@@ -38,6 +44,14 @@ class LaunchWatcherService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        try {
+            handle(event)
+        } catch (e: Exception) {
+            Diagnostics.record(this, "Service : événement ${event.packageName}", e)
+        }
+    }
+
+    private fun handle(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: return
