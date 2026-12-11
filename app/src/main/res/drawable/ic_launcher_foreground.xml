@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open ring (a timer with a gap) and a dot resting in the gap: the pause before the app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M63,38.41 A18,18 0 1,1 45,38.41"
+        android:strokeWidth="6"
+        android:strokeColor="@color/icon_fg"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@color/icon_fg"
+        android:pathData="M50.5,36 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+</vector>

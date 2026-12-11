@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window background matches the Compose page colour, so there is no white flash on launch. -->
+    <style name="Theme.Halte" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="page">#95A267</color>
+    <color name="icon_bg">#6F7E3E</color>
+    <color name="icon_fg">#EEF0DC</color>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Halte</string>
+    <string name="accessibility_description">Halte détecte quand tu ouvres une app que tu as choisie, pour afficher une pause avant. Il ne lit pas le contenu de tes écrans et rien ne quitte ton téléphone.</string>
+</resources>
