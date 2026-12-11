@@ -109,7 +109,7 @@ private fun HalteApp() {
                 onAdd = { route = PICKER },
                 onEdit = { route = CONFIG + it },
             )
-            r == SETUP -> SetupScreen(checks = checks, onBack = { route = HOME })
+            r == SETUP -> SetupScreen(checks = checks, onBack = { route = HOME }, onRefresh = { checks = SetupChecks.run(context) })
             r == PICKER -> PickerScreen(
                 apps = apps,
                 guarded = rules.map { it.packageName }.toSet(),
