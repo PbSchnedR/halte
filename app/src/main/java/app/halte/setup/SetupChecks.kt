@@ -63,7 +63,7 @@ object SetupChecks {
                 "et mets la batterie de Halte sur « Sans restriction » pour qu'il ne soit plus coupé."
             else -> CheckStatus.MISSING to
                 "Sans lui, Halte ne peut pas savoir qu'une app s'ouvre. Dans la liste, ouvre « Applis téléchargées » puis Halte. " +
-                "Si Android affiche « Paramètre restreint » : Paramètres, Applications, Halte, menu ⋮ en haut à droite, " +
+                "Si Android affiche « Paramètre restreint » : Paramètres, Applications, Halte, menu aux trois points en haut à droite, " +
                 "« Autoriser les paramètres restreints », puis réessaie."
         }
         return SetupCheck(
