@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.halte.data.AppRule
+import app.halte.data.HalteDao
 import app.halte.data.HalteDatabase
 import app.halte.data.OpenAttempt
 import app.halte.data.Outcome
@@ -60,7 +61,7 @@ import app.halte.data.UsageTime
 import app.halte.data.formatDuration
 import app.halte.data.ordinal
 import app.halte.data.startOfDayMillis
-import app.halte.service.GracePeriods
+import app.halte.service.OpenSessions
 import app.halte.ui.appLabel
 import app.halte.ui.components.AppIcon
 import app.halte.ui.components.Chip
@@ -95,16 +96,26 @@ class FrictionActivity : ComponentActivity() {
     private var answer: String? = null
     private var decided = false
 
+    /** Set when the user is already in the app and gets interrupted: when they opened it. */
+    private var interruptedSince: Long? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         targetPkg = intent.getStringExtra(EXTRA_PKG) ?: run { finish(); return }
         startedAt = System.currentTimeMillis()
+        interruptedSince = intent.getLongExtra(EXTRA_SINCE, 0L).takeIf { it > 0 }
         onBackPressedDispatcher.addCallback(this) { abandon(celebrate = false) }
 
         val dao = HalteDatabase.get(this).dao()
         val label = appLabel(this, targetPkg)
         val icon = loadIcon(this, targetPkg)
+
+        val since = interruptedSince
+        if (since != null) {
+            setContent { HalteTheme { Interruption(dao, label, icon, since) } }
+            return
+        }
 
         setContent {
             HalteTheme {
@@ -147,6 +158,45 @@ class FrictionActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun Interruption(dao: HalteDao, label: String, icon: androidx.compose.ui.graphics.ImageBitmap?, since: Long) {
+        val loaded by produceState<Pair<AppRule, String?>?>(null) {
+            value = withContext(Dispatchers.IO) {
+                val ideas = dao.getIdeas().map { it.text }
+                // Not the same one twice in a row, unless it is the only one.
+                val idea = (ideas - lastIdea).randomOrNull() ?: ideas.randomOrNull()
+                lastIdea = idea
+                (dao.getRule(targetPkg) ?: AppRule(targetPkg)) to idea
+            }
+        }
+        val minutes = ((startedAt - since) / 60_000).toInt().coerceAtLeast(1)
+        Box(Modifier.fillMaxSize().background(Halte.palette.page)) {
+            val d = loaded
+            if (d == null) FrictionHeader(label, icon, attemptToday = null)
+            else InterruptionFlow(
+                label = label,
+                icon = icon,
+                idea = d.second,
+                minutes = minutes,
+                timerSeconds = d.first.timerSeconds,
+                nextMinutes = d.first.interruptMinutes,
+                onStop = ::goHome,
+                onContinue = { backToApp(d.first.interruptMinutes, since) },
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumedFor = targetPkg
+        lastResumedAt = System.currentTimeMillis()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        resumedFor = null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Another guarded app was opened while this screen was up: drop the current one, restart.
@@ -170,16 +220,18 @@ class FrictionActivity : ComponentActivity() {
         record(Outcome.OPENED)
         val pkg = targetPkg
         recordScope.launch {
-            val minutes = HalteDatabase.get(applicationContext).dao().getRule(pkg)?.graceMinutes ?: 5
-            GracePeriods.grant(pkg, minutes)
-            withContext(Dispatchers.Main) {
-                // Same flags as a launcher tap: brings the existing task back where it was.
-                packageManager.getLaunchIntentForPackage(pkg)
-                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ?.let(::startActivity)
-                finish()
-            }
+            val minutes = HalteDatabase.get(applicationContext).dao().getRule(pkg)?.interruptMinutes ?: 0
+            withContext(Dispatchers.Main) { backToApp(minutes) }
         }
+    }
+
+    private fun backToApp(interruptMinutes: Int, openedAt: Long = System.currentTimeMillis()) {
+        OpenSessions.start(targetPkg, interruptMinutes, openedAt)
+        // Same flags as a launcher tap: brings the existing task back where it was.
+        packageManager.getLaunchIntentForPackage(targetPkg)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?.let(::startActivity)
+        finish()
     }
 
     /**
@@ -200,6 +252,7 @@ class FrictionActivity : ComponentActivity() {
 
     private fun goHome() {
         if (isFinishing) return
+        OpenSessions.quiet()
         startActivity(
             Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
@@ -208,7 +261,8 @@ class FrictionActivity : ComponentActivity() {
         finish()
     }
 
-    private fun record(outcome: String) = if (decided) null else {
+    /** Interruptions are not openings, so they stay out of the stats. */
+    private fun record(outcome: String) = if (decided || interruptedSince != null) null else {
         decided = true
         val attempt = OpenAttempt(
             packageName = targetPkg,
@@ -223,10 +277,20 @@ class FrictionActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_PKG = "pkg"
+        private const val EXTRA_SINCE = "since"
 
-        fun intent(context: Context, pkg: String): Intent =
+        /** App this screen is currently shown for, if any. */
+        @Volatile var resumedFor: String? = null
+            private set
+        @Volatile var lastResumedAt = 0L
+            private set
+        private var lastIdea: String? = null
+
+        /** [interruptedSince]: when the user opened the app, if this interrupts them while they use it. */
+        fun intent(context: Context, pkg: String, interruptedSince: Long? = null): Intent =
             Intent(context, FrictionActivity::class.java)
                 .putExtra(EXTRA_PKG, pkg)
+                .putExtra(EXTRA_SINCE, interruptedSince ?: 0L)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
@@ -277,7 +341,9 @@ private fun FrictionFlow(
                 verticalArrangement = Arrangement.Center,
             ) {
                 when (step) {
-                    Step.TIMER -> TimerStep(label, rule.timerSeconds, onDone = next)
+                    Step.TIMER -> TimerStep(
+                        rule.timerSeconds, "Respire.", "$label peut attendre quelques secondes.", onDone = next,
+                    )
                     Step.QUESTION -> QuestionStep(rule.question, rule.options) { onAnswer(it); next() }
                     Step.CONFIRM -> ConfirmStep(label, data, onOpen = next, onAbandon = onAbandon)
                 }
@@ -319,7 +385,7 @@ private fun HeaderRow(label: String, icon: androidx.compose.ui.graphics.ImageBit
 }
 
 @Composable
-private fun TimerStep(label: String, seconds: Int, onDone: () -> Unit) {
+private fun TimerStep(seconds: Int, title: String, subtitle: String, onDone: () -> Unit) {
     val p = Halte.palette
     val progress = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
@@ -350,14 +416,68 @@ private fun TimerStep(label: String, seconds: Int, onDone: () -> Unit) {
         }
     }
     Spacer(Modifier.height(36.dp))
-    Text("Respire.", style = Halte.type.headline, color = p.ink, textAlign = TextAlign.Center)
+    Text(title, style = Halte.type.headline, color = p.ink, textAlign = TextAlign.Center)
     Spacer(Modifier.height(8.dp))
     Text(
-        "$label peut attendre quelques secondes.",
+        subtitle,
         style = Halte.type.body,
         color = p.pageMuted,
         textAlign = TextAlign.Center,
     )
+}
+
+/** Shown while the user is in the app: something else to do, a wait, then the choice to stop or go on. */
+@Composable
+private fun InterruptionFlow(
+    label: String,
+    icon: androidx.compose.ui.graphics.ImageBitmap?,
+    idea: String?,
+    minutes: Int,
+    timerSeconds: Int,
+    nextMinutes: Int,
+    onStop: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    val p = Halte.palette
+    var waiting by remember { mutableStateOf(timerSeconds > 0) }
+    val title = idea ?: "Respire."
+    val subtitle = "Ça fait $minutes min que tu es sur $label." + if (idea != null) " Et si tu faisais ça plutôt ?" else ""
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        HeaderRow(label, icon, attemptToday = null)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (waiting) {
+                TimerStep(timerSeconds, title, subtitle, onDone = { waiting = false })
+            } else {
+                Column(
+                    Modifier.size(220.dp).clip(CircleShape).background(p.card),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("$minutes", style = Halte.type.display, color = p.ink)
+                    Text(if (minutes > 1) "minutes" else "minute", style = Halte.type.body, color = p.inkMuted)
+                }
+                Spacer(Modifier.height(36.dp))
+                Text(title, style = Halte.type.headline, color = p.ink, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(subtitle, style = Halte.type.body, color = p.pageMuted, textAlign = TextAlign.Center)
+            }
+        }
+        PillButton("J'arrête là", onClick = onStop, kind = PillKind.Cream, modifier = Modifier.fillMaxWidth())
+        if (!waiting) {
+            Spacer(Modifier.height(8.dp))
+            PillButton(
+                if (nextMinutes > 0) "Encore $nextMinutes min" else "Continuer",
+                onClick = onContinue,
+                kind = PillKind.Ghost,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable

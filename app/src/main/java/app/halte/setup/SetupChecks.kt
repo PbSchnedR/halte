@@ -222,8 +222,8 @@ object SetupChecks {
         return SetupCheck(
             id = "usage",
             title = "Temps d'écran",
-            body = if (ok) "Halte affiche le temps passé dans chaque app."
-            else "Pour voir le temps passé dans chaque app, et te le rappeler au moment de l'ouvrir. Pas obligatoire.",
+            body = if (ok) "Halte affiche le temps passé dans chaque app et repère mieux quand tu en sors."
+            else "Pour voir le temps passé dans chaque app, et mieux repérer quand tu en sors et y reviens. Pas obligatoire, mais le blocage est plus fiable avec.",
             steps = listOf(
                 "Touche le bouton : la liste « Accès aux données d'utilisation » s'ouvre.",
                 "Trouve Halte et active « Autoriser l'accès ».",

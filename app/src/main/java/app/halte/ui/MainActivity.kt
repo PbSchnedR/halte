@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
+import app.halte.data.Idea
 import app.halte.data.UsageTime
 import app.halte.data.startOfDayMillis
 import app.halte.setup.SetupChecks
@@ -49,6 +50,7 @@ private const val HOME = "home"
 private const val PICKER = "picker"
 private const val STATS = "stats"
 private const val SETUP = "setup"
+private const val IDEAS = "ideas"
 private const val CONFIG = "config:"
 
 @Composable
@@ -60,6 +62,7 @@ private fun HalteApp() {
     val rules by remember { dao.observeRules() }.collectAsStateWithLifecycle(emptyList())
     val week by remember { dao.observeAttemptsSince(startOfDayMillis(daysAgo = 6)) }
         .collectAsStateWithLifecycle(emptyList())
+    val ideas by remember { dao.observeIdeas() }.collectAsStateWithLifecycle(emptyList())
     val apps by produceState<List<InstalledApp>?>(null) {
         value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
@@ -104,12 +107,20 @@ private fun HalteApp() {
                 usageToday = usageToday,
                 usageOn = usageOn,
                 checks = checks,
+                ideas = ideas,
+                onIdeas = { route = IDEAS },
                 onSetup = { route = SETUP },
                 onStats = { route = STATS },
                 onAdd = { route = PICKER },
                 onEdit = { route = CONFIG + it },
             )
             r == SETUP -> SetupScreen(checks = checks, onBack = { route = HOME }, onRefresh = { checks = SetupChecks.run(context) })
+            r == IDEAS -> IdeasScreen(
+                ideas = ideas,
+                onAdd = { scope.launch { dao.insertIdea(Idea(text = it)) } },
+                onRemove = { scope.launch { dao.deleteIdea(it) } },
+                onBack = { route = HOME },
+            )
             r == PICKER -> PickerScreen(
                 apps = apps,
                 guarded = rules.map { it.packageName }.toSet(),

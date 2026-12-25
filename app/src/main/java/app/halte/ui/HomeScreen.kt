@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.halte.data.AppRule
+import app.halte.data.Idea
 import app.halte.data.OpenAttempt
 import app.halte.data.Outcome
 import app.halte.data.formatDuration
@@ -65,6 +66,8 @@ fun HomeScreen(
     usageToday: Map<String, Long>,
     usageOn: Boolean,
     checks: List<SetupCheck>,
+    ideas: List<Idea>,
+    onIdeas: () -> Unit,
     onSetup: () -> Unit,
     onStats: () -> Unit,
     onAdd: () -> Unit,
@@ -178,6 +181,21 @@ fun HomeScreen(
                 }
             }
         }
+
+        item {
+            HalteCard {
+                Text("À faire plutôt", style = Halte.type.title)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (ideas.isEmpty()) "Note ce que tu aimerais faire à la place. Halte te le proposera quand il t'interrompt."
+                    else "${ideas.size} idée${if (ideas.size > 1) "s" else ""}. Halte en pioche une au hasard quand il t'interrompt.",
+                    style = Halte.type.bodySmall,
+                    color = p.inkMuted,
+                )
+                Spacer(Modifier.height(14.dp))
+                PillButton("Modifier les idées", onIdeas, kind = PillKind.Soft, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -283,5 +301,6 @@ fun ruleSummary(rule: AppRule): String = when {
         if (rule.timerSeconds > 0) add("${rule.timerSeconds} s")
         if (rule.hasQuestion) add("question")
         if (rule.confirmBeforeOpen) add("confirmation")
+        if (rule.interruptMinutes > 0) add("rappel ${rule.interruptMinutes} min")
     }.ifEmpty { listOf("compteur seul") }.joinToString(", ")
 }

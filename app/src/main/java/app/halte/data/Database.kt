@@ -3,6 +3,7 @@ package app.halte.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
@@ -10,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Friction settings for one guarded app. No row = app is not guarded. */
@@ -23,8 +26,8 @@ data class AppRule(
     /** Choices separated by ';'. Blank = free-text answer. */
     val answerOptions: String = "",
     val confirmBeforeOpen: Boolean = true,
-    /** After "open anyway", the app is not intercepted again for this long. */
-    val graceMinutes: Int = 5,
+    /** While the app is open, interrupt every this many minutes. 0 = never. */
+    val interruptMinutes: Int = 5,
 ) {
     val options: List<String>
         get() = answerOptions.split(';').map { it.trim() }.filter { it.isNotEmpty() }
@@ -58,6 +61,22 @@ data class OpenAttempt(
     val secondsOnScreen: Int,
 )
 
+/** Something to do instead, offered at random when the user gets interrupted. Not tied to an app. */
+@Entity(tableName = "idea")
+data class Idea(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+)
+
+private val DEFAULT_IDEAS = listOf(
+    "Boire un grand verre d'eau",
+    "Sortir marcher dix minutes",
+    "Écrire à quelqu'un qui te manque",
+    "Lire quelques pages d'un livre",
+    "Ranger une seule chose autour de toi",
+    "T'étirer cinq minutes",
+)
+
 @Dao
 interface HalteDao {
     @Query("SELECT * FROM app_rule")
@@ -83,9 +102,44 @@ interface HalteDao {
 
     @Query("SELECT * FROM open_attempt WHERE timestamp >= :since ORDER BY timestamp DESC")
     fun observeAttemptsSince(since: Long): Flow<List<OpenAttempt>>
+
+    @Query("SELECT * FROM idea ORDER BY id DESC")
+    fun observeIdeas(): Flow<List<Idea>>
+
+    @Query("SELECT * FROM idea")
+    suspend fun getIdeas(): List<Idea>
+
+    @Insert
+    suspend fun insertIdea(idea: Idea)
+
+    @Delete
+    suspend fun deleteIdea(idea: Idea)
 }
 
-@Database(entities = [AppRule::class, OpenAttempt::class], version = 1, exportSchema = false)
+private fun insertDefaultIdeas(db: SupportSQLiteDatabase) =
+    DEFAULT_IDEAS.forEach { db.execSQL("INSERT INTO idea (text) VALUES (?)", arrayOf(it)) }
+
+/** graceMinutes gives way to interruptMinutes, and the ideas list appears. Keeps rules and history. */
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Rebuilt rather than altered: DROP COLUMN needs a newer SQLite than most phones have.
+        db.execSQL(
+            "CREATE TABLE app_rule_new (packageName TEXT NOT NULL, enabled INTEGER NOT NULL, timerSeconds INTEGER NOT NULL, " +
+                "askQuestion INTEGER NOT NULL, question TEXT NOT NULL, answerOptions TEXT NOT NULL, " +
+                "confirmBeforeOpen INTEGER NOT NULL, interruptMinutes INTEGER NOT NULL, PRIMARY KEY(packageName))"
+        )
+        db.execSQL(
+            "INSERT INTO app_rule_new SELECT packageName, enabled, timerSeconds, askQuestion, question, answerOptions, " +
+                "confirmBeforeOpen, 5 FROM app_rule"
+        )
+        db.execSQL("DROP TABLE app_rule")
+        db.execSQL("ALTER TABLE app_rule_new RENAME TO app_rule")
+        db.execSQL("CREATE TABLE idea (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, text TEXT NOT NULL)")
+        insertDefaultIdeas(db)
+    }
+}
+
+@Database(entities = [AppRule::class, OpenAttempt::class, Idea::class], version = 2, exportSchema = false)
 abstract class HalteDatabase : RoomDatabase() {
     abstract fun dao(): HalteDao
 
@@ -96,7 +150,9 @@ abstract class HalteDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, HalteDatabase::class.java, "halte.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultIdeas(db)
+                }).build().also { instance = it }
             }
     }
 }

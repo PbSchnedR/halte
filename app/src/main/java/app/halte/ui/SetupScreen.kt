@@ -2,6 +2,8 @@ package app.halte.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -124,9 +126,39 @@ fun SetupScreen(checks: List<SetupCheck>, onBack: () -> Unit, onRefresh: () -> U
 
         AllChecks(checks, current = focus?.id) { picked = it }
 
+        UpdateCard()
+
         DiagnosticCard(checks)
     }
 }
+
+/** Opens the latest APK in the browser: Halte itself has no Internet access. */
+@Composable
+private fun UpdateCard() {
+    val p = Halte.palette
+    val context = LocalContext.current
+    HalteCard {
+        Text("Mettre à jour Halte", style = Halte.type.title)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Télécharge la dernière version dans ton navigateur, puis ouvre le fichier et touche « Mettre à jour ». " +
+                "Ne désinstalle pas Halte avant : tu garderas tes réglages et tes stats.",
+            style = Halte.type.bodySmall,
+            color = p.inkMuted,
+        )
+        Spacer(Modifier.height(14.dp))
+        PillButton(
+            "Télécharger la dernière version",
+            onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LATEST_APK))) }
+            },
+            kind = PillKind.Soft,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private const val LATEST_APK = "https://github.com/PbSchnedR/halte/releases/latest/download/halte.apk"
 
 /** One segment per step that matters; filled once done. */
 @Composable

@@ -6,7 +6,8 @@ Halte est une app Android open source de bien-être numérique. Tu choisis les a
 
 - **une pause** de quelques secondes, avec un minuteur à attendre ;
 - **une question** (« Pourquoi tu ouvres Instagram, là ? »), en réponse libre ou à choix ;
-- **une confirmation** : « Es-tu sûr de vouloir ouvrir Instagram ? C'est la 4e fois que tu essaies aujourd'hui. Tu y as déjà passé 52 min. »
+- **une confirmation** : « Es-tu sûr de vouloir ouvrir Instagram ? C'est la 4e fois que tu essaies aujourd'hui. Tu y as déjà passé 52 min. » ;
+- **une interruption** toutes les N minutes si tu y restes, avec une idée de quoi faire plutôt, piochée au hasard dans ta liste.
 
 L'écran d'accueil montre combien de fois tu as renoncé dans la journée. Les stats montrent ta semaine jour par jour, le détail par app, le temps passé et les raisons que tu donnes le plus souvent.
 
@@ -19,6 +20,10 @@ Télécharge le dernier `halte-x.y.z.apk` dans [Releases](../../releases), ouvre
 1. **Active le service d'accessibilité « Halte ».** C'est ce qui permet de voir qu'une app s'ouvre. Sur Android 13 et plus, si le réglage est grisé (« paramètre restreint ») : Infos de l'appli, menu en haut à droite, *Autoriser les paramètres restreints*, puis réessaie.
 2. *(Optionnel)* **Autorise l'accès aux données d'utilisation** pour voir le temps passé par app.
 3. Sur certains téléphones (Xiaomi, Samsung, Huawei…), désactive l'optimisation de batterie pour Halte, sinon le système peut couper le service.
+
+### Mettre à jour
+
+Pas besoin de désinstaller : dans Halte, *Réglages du téléphone* > *Télécharger la dernière version*, ouvre le fichier et touche « Mettre à jour ». Les réglages et les stats sont gardés.
 
 ## Ce que fait le service d'accessibilité
 
@@ -36,8 +41,8 @@ Le build debug a l'identifiant `io.github.pbschnedr.halte.debug` : il s'installe
 Structure :
 
 - `service/LaunchWatcherService` détecte l'app au premier plan et lance l'écran de friction.
-- `service/GracePeriods` : après « Ouvrir quand même », l'app passe sans pause pendant N minutes, sinon on tournerait en boucle.
-- `friction/FrictionActivity` : pause, question, confirmation.
+- `service/OpenSessions` : après « Ouvrir quand même », l'app reste ouverte tant qu'on n'en sort pas ; la rouvrir redéclenche la pause.
+- `friction/FrictionActivity` : pause, question, confirmation, et interruption en cours d'usage.
 - `data/` : Room (règles par app, historique des tentatives) et lecture du temps d'écran.
 - `ui/` : Jetpack Compose. Le thème est dans `ui/theme/Theme.kt`.
 

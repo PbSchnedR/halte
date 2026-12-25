@@ -56,6 +56,8 @@ jobs:
           ./gradlew assembleRelease --no-daemon
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/halte-$HALTE_VERSION_NAME.apk"
+          # Nom fixe : le bouton de mise à jour de l'app pointe sur releases/latest/download/halte.apk
+          cp "out/halte-$HALTE_VERSION_NAME.apk" out/halte.apk
           "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "out/halte-$HALTE_VERSION_NAME.apk" | head -2 || true
 
       - name: Release GitHub

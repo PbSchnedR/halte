@@ -66,7 +66,7 @@ fun ConfigScreen(
     var question by rememberSaveable { mutableStateOf(initial.question) }
     var options by rememberSaveable { mutableStateOf(initial.answerOptions) }
     var confirm by rememberSaveable { mutableStateOf(initial.confirmBeforeOpen) }
-    var grace by rememberSaveable { mutableIntStateOf(initial.graceMinutes) }
+    var interrupt by rememberSaveable { mutableIntStateOf(initial.interruptMinutes) }
 
     Box(Modifier.fillMaxSize().background(p.page).safeDrawingPadding().imePadding()) {
         Column(
@@ -162,20 +162,24 @@ fun ConfigScreen(
             }
 
             HalteCard {
-                Text("Après « Ouvrir quand même »", style = Halte.type.title)
-                Text(
-                    "Pendant ce temps, $label s'ouvre sans pause, pour ne pas t'interrompre en boucle.",
-                    style = Halte.type.bodySmall,
-                    color = p.inkMuted,
+                SwitchRow(
+                    "M'interrompre en route",
+                    interrupt > 0,
+                    { interrupt = if (it) 5 else 0 },
+                    subtitle = "Si tu restes sur $label, Halte revient avec une idée de quoi faire plutôt.",
                 )
-                Spacer(Modifier.height(16.dp))
-                Stepper(
-                    value = "$grace min",
-                    onMinus = { grace = (grace - 1).coerceAtLeast(1) },
-                    onPlus = { grace = (grace + 1).coerceAtMost(60) },
-                    minusIcon = Icons.Rounded.Remove,
-                    plusIcon = Icons.Rounded.Add,
-                )
+                AnimatedVisibility(interrupt > 0) {
+                    Column {
+                        Spacer(Modifier.height(16.dp))
+                        Stepper(
+                            value = if (interrupt <= 1) "chaque minute" else "toutes les $interrupt min",
+                            onMinus = { interrupt = (interrupt - 1).coerceAtLeast(1) },
+                            onPlus = { interrupt = (interrupt + 1).coerceAtMost(60) },
+                            minusIcon = Icons.Rounded.Remove,
+                            plusIcon = Icons.Rounded.Add,
+                        )
+                    }
+                }
             }
 
             if (!isNew) {
@@ -207,7 +211,7 @@ fun ConfigScreen(
                         question = question.trim(),
                         answerOptions = options.trim(),
                         confirmBeforeOpen = confirm,
-                        graceMinutes = grace,
+                        interruptMinutes = interrupt,
                     )
                 )
             },

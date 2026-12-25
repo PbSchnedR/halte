@@ -49,6 +49,18 @@ object UsageTime {
         return total
     }
 
+    /** App whose screen came up last, or null when unknown (no access, or no app switch in the last [withinMs]). */
+    fun topPackage(context: Context, withinMs: Long): String? {
+        if (!hasAccess(context)) return null
+        val now = System.currentTimeMillis()
+        val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(now - withinMs, now)
+            ?: return null
+        val event = UsageEvents.Event()
+        var top: String? = null
+        while (events.getNextEvent(event)) if (event.eventType == RESUMED) top = event.packageName
+        return top
+    }
+
     private const val RESUMED = 1
     private const val PAUSED = 2
 }
