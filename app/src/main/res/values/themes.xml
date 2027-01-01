@@ -6,7 +6,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="page">#95A267</color>
-    <color name="icon_bg">#6F7E3E</color>
-    <color name="icon_fg">#EEF0DC</color>
+    <color name="page">#EAF3F6</color>
+    <color name="icon_bg">#0B5C73</color>
+    <color name="icon_fg">#FFC23D</color>
 </resources>

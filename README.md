@@ -4,12 +4,15 @@ Une pause avant les apps qui te mangent ton temps.
 
 Halte est une app Android open source de bien-être numérique. Tu choisis les apps que tu ouvres par réflexe (Instagram, TikTok, YouTube…) et, pour chacune, ce qui se passe quand tu les lances :
 
-- **une pause** de quelques secondes, avec un minuteur à attendre ;
+- **une pause**, avec un défi au choix : respirer, secouer le téléphone, retenir une suite de cases ou écrire une chose bien de ta journée. Si tu en coches plusieurs, Halte en tire un au hasard ;
 - **une question** (« Pourquoi tu ouvres Instagram, là ? »), en réponse libre ou à choix ;
 - **une confirmation** : « Es-tu sûr de vouloir ouvrir Instagram ? C'est la 4e fois que tu essaies aujourd'hui. Tu y as déjà passé 52 min. » ;
-- **une interruption** toutes les N minutes si tu y restes, avec une idée de quoi faire plutôt, piochée au hasard dans ta liste.
+- **une durée** : « Tu y vas pour combien de temps ? » 2, 5, 10 ou 15 min, et Halte revient à la fin ;
+- **une interruption** à la fin du temps choisi, ou toutes les N minutes, avec une idée de quoi faire plutôt, piochée au hasard dans ta liste ;
+- **le blocage de Reels, Shorts ou Spotlight** en gardant le reste de l'app (en option, voir plus bas) ;
+- **des raccourcis** vers la partie utile de l'app, par exemple tes messages Instagram, sans passer par le fil.
 
-L'écran d'accueil montre combien de fois tu as renoncé dans la journée. Les stats montrent ta semaine jour par jour, le détail par app, le temps passé et les raisons que tu donnes le plus souvent.
+L'accueil montre où tu en es de ton objectif du jour et ta série de jours réussis. Les stats couvrent le jour, la semaine, le mois et l'année : temps passé, ouvertures évitées, détail par app, heure à risque et raisons que tu donnes le plus souvent. Android oublie ses propres données après quelques jours : l'historique long se construit donc à partir de l'installation.
 
 Tout reste sur le téléphone. Halte n'a pas accès à Internet.
 
@@ -27,7 +30,11 @@ Pas besoin de désinstaller : dans Halte, *Réglages du téléphone* > *Téléch
 
 ## Ce que fait le service d'accessibilité
 
-Il écoute un seul type d'événement : « une nouvelle fenêtre est au premier plan », avec le nom de l'app. Il ne lit pas le contenu des écrans (`canRetrieveWindowContent="false"`) et n'envoie rien nulle part. Voir [`LaunchWatcherService.kt`](app/src/main/java/app/halte/service/LaunchWatcherService.kt).
+Par défaut, il écoute un seul type d'événement : « une nouvelle fenêtre est au premier plan », avec le nom de l'app. Il ne regarde pas ce qui est affiché.
+
+Si tu actives le blocage de Reels, Shorts ou Spotlight pour une app, et seulement après ton accord, il regarde en plus l'écran de cette app pendant qu'elle est ouverte, pour y repérer le lecteur de vidéos courtes. Il cherche quelques éléments par leur nom et leur taille, ne lit pas les textes et n'enregistre rien. Une mise à jour de l'app peut casser cette détection : les vidéos ne sont alors plus bloquées.
+
+Rien n'est envoyé nulle part. Voir [`LaunchWatcherService.kt`](app/src/main/java/app/halte/service/LaunchWatcherService.kt).
 
 ## Développer
 
@@ -42,8 +49,9 @@ Structure :
 
 - `service/LaunchWatcherService` détecte l'app au premier plan et lance l'écran de friction.
 - `service/OpenSessions` : après « Ouvrir quand même », l'app reste ouverte tant qu'on n'en sort pas ; la rouvrir redéclenche la pause.
-- `friction/FrictionActivity` : pause, question, confirmation, et interruption en cours d'usage.
-- `data/` : Room (règles par app, historique des tentatives) et lecture du temps d'écran.
+- `friction/` : pause et défis, question, confirmation, durée, et interruption en cours d'usage.
+- `shorts/` : reconnaissance des vidéos courtes. `shortcuts/` : raccourcis par app.
+- `data/` : Room (règles par app, tentatives, historique d'usage, objectif) et lecture du temps d'écran.
 - `ui/` : Jetpack Compose. Le thème est dans `ui/theme/Theme.kt`.
 
 ## Publier une version
@@ -57,4 +65,4 @@ Le workflow [`release.yml`](.github/workflows/release.yml) construit l'APK sign�
 
 ## Licence
 
-[MIT](LICENSE). Police Outfit sous [SIL Open Font License](https://openfontlicense.org).
+[MIT](LICENSE). Polices Outfit et Bricolage Grotesque sous [SIL Open Font License](https://openfontlicense.org).

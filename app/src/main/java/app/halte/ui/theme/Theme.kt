@@ -23,15 +23,17 @@ import androidx.compose.ui.unit.sp
 import app.halte.R
 
 /**
- * Palette: sage page, cream cards, deep olive ink, one terracotta accent.
- * The accent is only for things that need attention (setup missing, a rough day, removing a rule).
+ * "Halte en chemin": a travel-poster landscape (see ui/components/Landscape.kt) above plain, high-contrast cards.
+ * [accent] (coral) and [sun] are fills only: they are too light for text or thin icons in the light theme.
+ * For text that warns, use [danger].
  */
 @Immutable
 data class HaltePalette(
     val page: Color,
-    /** Secondary text placed directly on [page] (keeps AA contrast on sage). */
+    /** Secondary text placed directly on [page]. */
     val pageMuted: Color,
     val card: Color,
+    /** Tinted fill inside a card: fields, tracks, unselected options. */
     val cardMuted: Color,
     val ink: Color,
     val inkMuted: Color,
@@ -39,47 +41,54 @@ data class HaltePalette(
     val onPrimary: Color,
     val accent: Color,
     val onAccent: Color,
-    /** Home background by how the day is going. */
-    val toneGood: Color,
-    val toneMid: Color,
-    val toneBad: Color,
-    val onToneBad: Color,
+    val sun: Color,
+    val onSun: Color,
+    /** A success: goal met, app not opened. */
+    val good: Color,
+    val onGood: Color,
+    /** Warning or destructive text and icons. */
+    val danger: Color,
+    val outline: Color,
     val isDark: Boolean,
 )
 
 private val Light = HaltePalette(
-    page = Color(0xFF95A267),
-    pageMuted = Color(0xFF2F3720),
-    card = Color(0xFFEEF0DC),
-    cardMuted = Color(0xFFDFE3C4),
-    ink = Color(0xFF1E2414),
-    inkMuted = Color(0xFF565E43),
-    primary = Color(0xFF5F6E31),
-    onPrimary = Color(0xFFEEF0DC),
-    accent = Color(0xFFC9562F),
-    onAccent = Color(0xFFFBF3EC),
-    toneGood = Color(0xFF95A267),
-    toneMid = Color(0xFFE3A048),
-    toneBad = Color(0xFFC9562F),
-    onToneBad = Color(0xFFFBF3EC),
+    page = Color(0xFFEAF3F6),
+    pageMuted = Color(0xFF48636F),
+    card = Color(0xFFFCFEFF),
+    cardMuted = Color(0xFFDCEAEF),
+    ink = Color(0xFF10303F),
+    inkMuted = Color(0xFF48636F),
+    primary = Color(0xFF0B5C73),
+    onPrimary = Color(0xFFFCFEFF),
+    accent = Color(0xFFF2603C),
+    onAccent = Color(0xFF10202A),
+    sun = Color(0xFFFFC23D),
+    onSun = Color(0xFF10303F),
+    good = Color(0xFFBFE8D0),
+    onGood = Color(0xFF0E3B28),
+    danger = Color(0xFFB3261E),
+    outline = Color(0xFF6F8791),
     isDark = false,
 )
 
 private val Dark = HaltePalette(
-    page = Color(0xFF1B1F14),
-    pageMuted = Color(0xFFA9AE93),
-    card = Color(0xFF272D1D),
-    cardMuted = Color(0xFF333A27),
-    ink = Color(0xFFE6E9D2),
-    inkMuted = Color(0xFFA9AE93),
-    primary = Color(0xFFB7C483),
-    onPrimary = Color(0xFF1B1F14),
-    accent = Color(0xFFE07A55),
-    onAccent = Color(0xFF1B1F14),
-    toneGood = Color(0xFF1B1F14),
-    toneMid = Color(0xFF3A2D17),
-    toneBad = Color(0xFF3F2016),
-    onToneBad = Color(0xFFE6E9D2),
+    page = Color(0xFF0C1F29),
+    pageMuted = Color(0xFFA9C2CC),
+    card = Color(0xFF163240),
+    cardMuted = Color(0xFF21424F),
+    ink = Color(0xFFE9F4F7),
+    inkMuted = Color(0xFFA9C2CC),
+    primary = Color(0xFF7FD0E3),
+    onPrimary = Color(0xFF06303D),
+    accent = Color(0xFFFF8A68),
+    onAccent = Color(0xFF2B0F07),
+    sun = Color(0xFFFFD166),
+    onSun = Color(0xFF10303F),
+    good = Color(0xFF1B4D39),
+    onGood = Color(0xFFC9F2DB),
+    danger = Color(0xFFFFB4AB),
+    outline = Color(0xFF78929D),
     isDark = true,
 )
 
@@ -87,6 +96,14 @@ private val Dark = HaltePalette(
 private val Outfit = FontFamily(
     listOf(300, 400, 500, 600, 700).map { w ->
         Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    }
+)
+
+/** Titles and big numbers only. */
+@OptIn(ExperimentalTextApi::class)
+private val Bricolage = FontFamily(
+    listOf(700, 800).map { w ->
+        Font(R.font.bricolage, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
     }
 )
 
@@ -101,21 +118,25 @@ data class HalteType(
 )
 
 private val Type = HalteType(
-    display = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(500), fontSize = 72.sp, lineHeight = 76.sp, letterSpacing = (-2).sp),
-    headline = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(600), fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp),
-    title = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(600), fontSize = 19.sp, lineHeight = 24.sp),
+    display = TextStyle(fontFamily = Bricolage, fontWeight = FontWeight(800), fontSize = 64.sp, lineHeight = 68.sp, letterSpacing = (-1).sp),
+    headline = TextStyle(fontFamily = Bricolage, fontWeight = FontWeight(800), fontSize = 28.sp, lineHeight = 33.sp, letterSpacing = (-0.5).sp),
+    title = TextStyle(fontFamily = Bricolage, fontWeight = FontWeight(700), fontSize = 19.sp, lineHeight = 24.sp),
     body = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(400), fontSize = 16.sp, lineHeight = 23.sp),
     bodySmall = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(400), fontSize = 14.sp, lineHeight = 19.sp),
     label = TextStyle(fontFamily = Outfit, fontWeight = FontWeight(500), fontSize = 15.sp, lineHeight = 20.sp),
 )
 
 /**
- * Shape rule, applied everywhere: cards 28 dp, text inputs 20 dp, anything you press is a full pill or a circle.
+ * Shape rule, applied everywhere: cards 28 dp, tiles and text inputs 20 dp, anything you press is a full pill or a circle.
  */
 object HalteShapes {
     val card = RoundedCornerShape(28.dp)
     val input = RoundedCornerShape(20.dp)
     val pill = CircleShape
+    /** A tile inside a card, or an option to choose. */
+    val tile = RoundedCornerShape(20.dp)
+    /** Only on the pause screen: a doorway you stop in front of. */
+    val arch = RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomStartPercent = 12, bottomEndPercent = 12)
 }
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -137,9 +158,9 @@ fun HalteTheme(content: @Composable () -> Unit) {
         surface = p.card,
         onSurface = p.ink,
         onSurfaceVariant = p.inkMuted,
-        outline = p.inkMuted,
+        outline = p.outline,
         surfaceContainerHighest = p.cardMuted,
-        error = p.accent,
+        error = p.danger,
     )
     val typography = Typography().let { t ->
         Typography(

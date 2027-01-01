@@ -1,6 +1,7 @@
 package app.halte.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -9,14 +10,20 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.halte.Diagnostics
 import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
+import app.halte.data.SettingKey
 import app.halte.data.UsageTime
 import app.halte.friction.FrictionActivity
+import app.halte.shorts.FeedDetector
+import app.halte.shorts.FeedDetector.Sight
+import app.halte.shorts.ShortVideos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +38,8 @@ import kotlinx.coroutines.withContext
 /**
  * Watches which app comes to the foreground and puts the friction screen in front of guarded apps,
  * when they open and again after a while if the user asked to be interrupted.
- * Only listens to window-state changes; never reads screen content.
+ * Only listens to window-state changes. The one exception is an app whose short videos the user asked to block,
+ * after agreeing to it: while that app is in front, its screen is checked for the video player (see [FeedDetector]).
  *
  * The rule is: a guarded app in front without a session (see [OpenSessions]) gets a pause.
  * Nothing depends on having seen the user leave, because some launchers do not always report it.
@@ -52,6 +60,13 @@ class LaunchWatcherService : AccessibilityService() {
     private var launcher: String? = null
     private var showing: Job? = null
 
+    /** The user agreed to have the screen looked at, see [SettingKey.READ_SCREEN]. */
+    private var mayReadScreen = false
+    private var listeningToContent = false
+    private val feedDetector = FeedDetector()
+    private var looking: Job? = null
+    private var lookAgain = false
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -65,6 +80,8 @@ class LaunchWatcherService : AccessibilityService() {
     override fun onServiceConnected() {
         running = true
         launcher = findLauncher()
+        listeningToContent = serviceInfo?.let { it.eventTypes and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED != 0 } ?: false
+        updateListening()
         if (!receiverOn) {
             val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
             ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -75,6 +92,13 @@ class LaunchWatcherService : AccessibilityService() {
                     loadedRules = list.filter { it.enabled }.associateBy { it.packageName }
                     // An app may have come up while the rules were being read.
                     if (first) front?.let(::onFront)
+                    updateListening()
+                }
+            }
+            scope.launch {
+                HalteDatabase.get(this@LaunchWatcherService).dao().observeSetting(SettingKey.READ_SCREEN).collect {
+                    mayReadScreen = it == "1"
+                    updateListening()
                 }
             }
             // Does not wake the phone up: the delay stands still while it sleeps.
@@ -96,6 +120,7 @@ class LaunchWatcherService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         try {
             handle(event)
+            if (listeningToContent && event.packageName?.toString() == front) lookForShorts()
         } catch (e: Exception) {
             Diagnostics.record(this, "Service : événement ${event.packageName}", e)
         }
@@ -123,6 +148,7 @@ class LaunchWatcherService : AccessibilityService() {
 
     private fun onFront(pkg: String) {
         front = pkg
+        updateListening()
         if (pkg == launcher) return OpenSessions.endAll()
         OpenSessions.leaveAllBut(pkg)
         if (rules[pkg] == null || OpenSessions.resume(pkg)) return
@@ -163,6 +189,8 @@ class LaunchWatcherService : AccessibilityService() {
         val now = System.currentTimeMillis()
         OpenSessions.active.value.forEach { (pkg, session) ->
             if (rules[pkg] == null) return@forEach OpenSessions.end(pkg)
+            // The "short videos blocked" screen is up: the interruption can wait until the user is back in the app.
+            if (FrictionActivity.resumedFor == pkg) return@forEach
             if (session.leftAt == null && session.interruptAt != null && session.interruptAt <= now) {
                 front = pkg
                 // From here on the app needs a new decision, even if the screen below gets dismissed.
@@ -174,10 +202,10 @@ class LaunchWatcherService : AccessibilityService() {
     }
 
     /** Shows the friction screen, and makes sure it really came up: the system can drop the request. */
-    private fun show(pkg: String, interruptedSince: Long? = null) {
+    private fun show(pkg: String, interruptedSince: Long? = null, shorts: Boolean = false) {
         if (FrictionActivity.resumedFor == pkg) return
         val askedAt = System.currentTimeMillis()
-        val intent = FrictionActivity.intent(this, pkg, interruptedSince)
+        val intent = FrictionActivity.intent(this, pkg, interruptedSince, shorts)
         startActivity(intent)
         showing?.cancel()
         showing = scope.launch {
@@ -188,6 +216,113 @@ class LaunchWatcherService : AccessibilityService() {
             }
         }
     }
+
+    private fun blocksShorts(pkg: String) =
+        mayReadScreen && rules[pkg]?.blockShorts == true && ShortVideos.nameFor(pkg) != null
+
+    /** Asks the system for screen changes only while an app with blocked short videos is in front. */
+    private fun updateListening() {
+        val wanted = front?.let(::blocksShorts) ?: false
+        if (wanted == listeningToContent) return
+        // Must never cost a pause: this runs on the way to showing one.
+        try {
+            val info = serviceInfo ?: return
+            val flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            val content = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            info.eventTypes = if (wanted) info.eventTypes or content else info.eventTypes and content.inv()
+            info.flags = if (wanted) info.flags or flags else info.flags and flags.inv()
+            serviceInfo = info
+            listeningToContent = wanted
+        } catch (e: Exception) {
+            Diagnostics.record(this, "Service : réglage de l'écoute", e)
+        }
+    }
+
+    /** The app in front, if its short videos are blocked and the user is really in it, past the pause. */
+    private fun shortsTarget(): String? = front?.takeIf {
+        val session = OpenSessions.active.value[it]
+        blocksShorts(it) && session != null && session.leftAt == null && FrictionActivity.resumedFor == null
+    }
+
+    /** Called for every screen change, so the looks are spaced out. A change during the wait gets a last look. */
+    private fun lookForShorts() {
+        if (shortsTarget() == null) return
+        lookAgain = true
+        if (looking?.isActive == true) return
+        looking = scope.launch {
+            try {
+                var seenSince = 0L
+                while (lookAgain || seenSince > 0) {
+                    lookAgain = false
+                    val pkg = shortsTarget() ?: break
+                    val sight = look(pkg)
+                    val now = SystemClock.elapsedRealtime()
+                    when {
+                        sight != Sight.FEED -> {
+                            seenSince = 0
+                            if (sight == Sight.UNCLEAR) lookAgain = true
+                        }
+                        seenSince == 0L -> seenSince = now
+                        // Seen twice: not just a screen passing by.
+                        now - seenSince >= CONFIRM_MS -> {
+                            seenSince = 0
+                            leaveShorts(pkg)
+                            delay(COOLDOWN_MS)
+                        }
+                    }
+                    delay(LOOK_MS)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diagnostics.record(this@LaunchWatcherService, "Service : vidéos courtes", e)
+                // Whatever broke would break again at the next screen change.
+                delay(10_000)
+            }
+        }
+    }
+
+    /** Null when the system gives no window, which happens between two screens. */
+    private suspend fun look(pkg: String): Sight? = withContext(Dispatchers.Default) {
+        rootInActiveWindow?.let { feedDetector.look(it, pkg) }
+    }
+
+    /** Goes back out of the feed, then says why. The session is left alone: the user is still in the app. */
+    private suspend fun leaveShorts(pkg: String) {
+        var sight: Sight? = Sight.FEED
+        var backs = 0
+        while (sight == Sight.FEED && backs < 2) {
+            if (shortsTarget() != pkg) return
+            backs++
+            // Back may close the app, and its closing window must not be taken for an opening.
+            OpenSessions.quiet()
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            // Give the app time to change screen: a second Back too early would go one step too far.
+            for (i in 1..5) {
+                delay(LOOK_MS)
+                sight = look(pkg)
+                if (sight == Sight.NO_FEED || sight == Sight.OTHER_APP) break
+            }
+        }
+
+        // Back closed the app: there is nothing to return to, so a word is enough.
+        if (front == launcher) return tellShortsBlocked(pkg)
+        if (shortsTarget() != pkg) return
+        when (sight) {
+            Sight.OTHER_APP -> tellShortsBlocked(pkg)
+            Sight.FEED -> {
+                OpenSessions.quiet()
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                tellShortsBlocked(pkg)
+            }
+            else -> show(pkg, shorts = true)
+        }
+    }
+
+    private fun tellShortsBlocked(pkg: String) = Toast.makeText(
+        this, "Les vidéos courtes (${ShortVideos.nameFor(pkg)}) sont bloquées.", Toast.LENGTH_LONG
+    ).show()
 
     /** True unless the system says another app is in front. */
     private suspend fun isInFront(pkg: String): Boolean = topPackage(3_600_000L).let { it == null || it == pkg }
@@ -226,6 +361,9 @@ class LaunchWatcherService : AccessibilityService() {
             private set
 
         private const val TICK_MS = 3_000L
+        private const val LOOK_MS = 200L
+        private const val CONFIRM_MS = 250L
+        private const val COOLDOWN_MS = 800L
         /** Longer than a tick, so no app switch falls between two looks. */
         private const val RECENT_MS = 10_000L
 

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.halte.data.Idea
 import app.halte.ui.components.CircleIconButton
 import app.halte.ui.components.HalteCard
+import app.halte.ui.components.IconTile
 import app.halte.ui.components.LabeledField
 import app.halte.ui.components.PillButton
 import app.halte.ui.theme.Halte
@@ -47,16 +49,19 @@ fun IdeasScreen(ideas: List<Idea>, onAdd: (String) -> Unit, onRemove: (Idea) -> 
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
-            Spacer(Modifier.width(14.dp))
-            Text("À faire plutôt", style = Halte.type.headline, color = p.ink)
+        CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
+
+        HalteCard(color = p.sun) {
+            IconTile(Icons.Rounded.Lightbulb, container = p.onSun, tint = p.sun)
+            Spacer(Modifier.height(14.dp))
+            Text("À faire plutôt", style = Halte.type.headline, color = p.onSun)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Quand Halte t'interrompt, il te propose une de ces idées au hasard. La liste sert pour toutes tes apps.",
+                style = Halte.type.body,
+                color = p.onSun,
+            )
         }
-        Text(
-            "Quand Halte t'interrompt, il te propose une de ces idées au hasard. La liste sert pour toutes tes apps.",
-            style = Halte.type.body,
-            color = p.pageMuted,
-        )
 
         HalteCard {
             LabeledField(
@@ -82,14 +87,18 @@ fun IdeasScreen(ideas: List<Idea>, onAdd: (String) -> Unit, onRemove: (Idea) -> 
                     style = Halte.type.body,
                     color = p.inkMuted,
                 )
+            } else {
+                Text(if (ideas.size == 1) "1 idée" else "${ideas.size} idées", style = Halte.type.title, color = p.ink)
+                Spacer(Modifier.height(6.dp))
             }
             ideas.forEachIndexed { i, idea ->
                 if (i > 0) HorizontalDivider(color = p.cardMuted)
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(idea.text, style = Halte.type.body, color = p.ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(idea.text, style = Halte.type.body, color = p.ink, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
                     CircleIconButton(
                         Icons.Rounded.Close, "Supprimer « ${idea.text} »", { onRemove(idea) },
-                        container = p.cardMuted, size = 44.dp,
+                        container = p.cardMuted, size = 48.dp,
                     )
                 }
             }

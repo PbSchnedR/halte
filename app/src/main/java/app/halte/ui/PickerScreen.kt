@@ -23,8 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.halte.ui.components.AppIcon
 import app.halte.ui.components.CircleIconButton
+import app.halte.ui.components.IconTile
 import app.halte.ui.components.LabeledField
 import app.halte.ui.theme.Halte
 
@@ -50,16 +50,16 @@ fun PickerScreen(
     val p = Halte.palette
     var filter by rememberSaveable { mutableStateOf("") }
 
-    // Top inset only: the cream sheet runs under the navigation bar, the list pads itself.
+    // Top inset only: the sheet runs under the navigation bar, the list pads itself.
     Column(Modifier.fillMaxSize().background(p.page).statusBarsPadding().imePadding()) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
             Spacer(Modifier.width(14.dp))
-            Text("Ajouter une app", style = Halte.type.headline, color = p.ink)
+            Text("Ajouter une app", style = Halte.type.headline, color = p.ink, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
 
-        // Cream sheet holding the search and the list.
+        // Sheet holding the search and the list.
         Column(
             Modifier.fillMaxSize()
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
@@ -93,7 +93,7 @@ fun PickerScreen(
             }
             if (shown.isEmpty()) {
                 Text(
-                    "Aucune app ne correspond à « $filter ».",
+                    if (filter.isBlank()) "Toutes tes apps sont déjà surveillées." else "Aucune app ne correspond à « ${filter.trim()} ».",
                     style = Halte.type.body,
                     color = p.inkMuted,
                     modifier = Modifier.padding(20.dp),
@@ -111,8 +111,9 @@ fun PickerScreen(
                     ) {
                         AppIcon(app.icon, size = 48.dp, disc = p.cardMuted)
                         Spacer(Modifier.width(14.dp))
-                        Text(app.label, style = Halte.type.body, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1)
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = p.inkMuted)
+                        Text(app.label, style = Halte.type.label, color = p.ink, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        IconTile(Icons.Rounded.Add, container = p.primary, tint = p.onPrimary, size = 32.dp)
                     }
                 }
             }

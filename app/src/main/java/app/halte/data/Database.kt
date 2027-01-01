@@ -1,11 +1,13 @@
 package app.halte.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
@@ -14,6 +16,9 @@ import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+
+/** What the user has to do during the pause. Names are stored in the database: do not rename. */
+enum class Challenge { BREATH, SHAKE, MEMORY, GRATITUDE }
 
 /** Friction settings for one guarded app. No row = app is not guarded. */
 @Entity(tableName = "app_rule")
@@ -28,7 +33,19 @@ data class AppRule(
     val confirmBeforeOpen: Boolean = true,
     /** While the app is open, interrupt every this many minutes. 0 = never. */
     val interruptMinutes: Int = 5,
+    /** [Challenge] names separated by ';'. One is picked at random for each pause. */
+    @ColumnInfo(defaultValue = "BREATH") val challenges: String = Challenge.BREATH.name,
+    /** Ask "for how long?" when opening. The answer replaces [interruptMinutes] for that session. */
+    @ColumnInfo(defaultValue = "1") val askDuration: Boolean = true,
+    /** Only matters for apps with a short-video feed. Needs the user's consent, see [SettingKey.READ_SCREEN]. */
+    @ColumnInfo(defaultValue = "0") val blockShorts: Boolean = false,
+    /** Offer to go straight to a useful part of the app from the pause screen. */
+    @ColumnInfo(defaultValue = "1") val showShortcuts: Boolean = true,
 ) {
+    val challengeList: List<Challenge>
+        get() = challenges.split(';').mapNotNull { name -> Challenge.entries.firstOrNull { it.name == name } }
+            .ifEmpty { listOf(Challenge.BREATH) }
+
     val options: List<String>
         get() = answerOptions.split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -67,6 +84,37 @@ data class Idea(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val text: String,
 )
+
+/** App-wide settings, stored as text. */
+@Entity(tableName = "setting")
+data class Setting(@PrimaryKey val key: String, val value: String)
+
+object SettingKey {
+    /** Minutes a day on all guarded apps together. Absent or "0" = no goal. */
+    const val DAILY_GOAL = "daily_goal_minutes"
+    /** "1" once the user agreed to let the service look at the screen to spot Reels and Shorts. */
+    const val READ_SCREEN = "read_screen"
+}
+
+/** Time spent in one app on one day. Kept here because the system forgets its own events after a few days. */
+@Entity(tableName = "day_usage", primaryKeys = ["day", "packageName"])
+data class DayUsage(
+    /** LocalDate.toEpochDay(). */
+    val day: Long,
+    val packageName: String,
+    val ms: Long,
+)
+
+/** A finished day measured against the goal that was set at the time. */
+@Entity(tableName = "day_result")
+data class DayResult(
+    /** LocalDate.toEpochDay(). */
+    @PrimaryKey val day: Long,
+    val goalMinutes: Int,
+    val usedMs: Long,
+) {
+    val met: Boolean get() = usedMs <= goalMinutes * 60_000L
+}
 
 private val DEFAULT_IDEAS = listOf(
     "Boire un grand verre d'eau",
@@ -114,6 +162,33 @@ interface HalteDao {
 
     @Delete
     suspend fun deleteIdea(idea: Idea)
+
+    @Query("SELECT value FROM setting WHERE `key` = :key")
+    fun observeSetting(key: String): Flow<String?>
+
+    @Query("SELECT value FROM setting WHERE `key` = :key")
+    suspend fun getSetting(key: String): String?
+
+    @Upsert
+    suspend fun putSetting(setting: Setting)
+
+    @Upsert
+    suspend fun upsertDayUsage(rows: List<DayUsage>)
+
+    @Query("SELECT * FROM day_usage WHERE day >= :fromDay ORDER BY day")
+    fun observeDayUsage(fromDay: Long): Flow<List<DayUsage>>
+
+    @Query("SELECT MAX(day) FROM day_usage")
+    suspend fun lastUsageDay(): Long?
+
+    @Query("SELECT * FROM day_result ORDER BY day DESC")
+    fun observeDayResults(): Flow<List<DayResult>>
+
+    @Query("SELECT MAX(day) FROM day_result")
+    suspend fun lastResultDay(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDayResult(result: DayResult)
 }
 
 private fun insertDefaultIdeas(db: SupportSQLiteDatabase) =
@@ -139,7 +214,24 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [AppRule::class, OpenAttempt::class, Idea::class], version = 2, exportSchema = false)
+/** Challenges, chosen duration, short videos, shortcuts, daily goal and long-term history. */
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN challenges TEXT NOT NULL DEFAULT 'BREATH'")
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN askDuration INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN blockShorts INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN showShortcuts INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("CREATE TABLE setting (`key` TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(`key`))")
+        db.execSQL("CREATE TABLE day_usage (day INTEGER NOT NULL, packageName TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY(day, packageName))")
+        db.execSQL("CREATE TABLE day_result (day INTEGER NOT NULL, goalMinutes INTEGER NOT NULL, usedMs INTEGER NOT NULL, PRIMARY KEY(day))")
+    }
+}
+
+@Database(
+    entities = [AppRule::class, OpenAttempt::class, Idea::class, Setting::class, DayUsage::class, DayResult::class],
+    version = 3,
+    exportSchema = false,
+)
 abstract class HalteDatabase : RoomDatabase() {
     abstract fun dao(): HalteDao
 
@@ -150,7 +242,7 @@ abstract class HalteDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, HalteDatabase::class.java, "halte.db"
-                ).addMigrations(MIGRATION_1_2).addCallback(object : Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultIdeas(db)
                 }).build().also { instance = it }
             }

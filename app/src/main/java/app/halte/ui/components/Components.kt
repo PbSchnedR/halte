@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,7 +81,7 @@ fun PillButton(
         modifier = modifier.pressScale(interaction).heightIn(min = 56.dp),
     ) {
         Row(
-            Modifier.padding(horizontal = horizontalPadding),
+            Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -87,12 +89,17 @@ fun PillButton(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = Halte.type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+            Text(
+                text,
+                style = Halte.type.label.copy(fontWeight = FontWeight.SemiBold),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
+            )
         }
     }
 }
 
-/** Round icon button. On the sage page it reads as a soft darker disc, like the references. */
+/** Round icon button.  */
 @Composable
 fun CircleIconButton(
     icon: ImageVector,
@@ -244,7 +251,39 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, onPage: Boolean = 
     Text(
         text,
         style = Halte.type.title,
-        color = if (onPage) Halte.palette.ink else Halte.palette.ink,
+        color = Halte.palette.ink,
         modifier = modifier.padding(top = 8.dp, bottom = 12.dp),
     )
+}
+
+
+/** One choice among a few, all visible at once (periods, durations). */
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val p = Halte.palette
+    Row(
+        modifier.fillMaxWidth().clip(HalteShapes.pill).background(p.cardMuted).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(HalteShapes.pill)
+                    .background(if (on) p.primary else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = Halte.type.label, color = if (on) p.onPrimary else p.ink, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Icon in a coloured rounded tile, used to tell sections and options apart at a glance. */
+@Composable
+fun IconTile(icon: ImageVector, container: Color = Halte.palette.cardMuted, tint: Color = Halte.palette.ink, size: Dp = 44.dp) {
+    Box(
+        Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(container),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.52f)) }
 }

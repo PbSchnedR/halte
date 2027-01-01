@@ -29,10 +29,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.QuestionMark
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,9 +66,9 @@ import app.halte.setup.CheckLevel
 import app.halte.setup.CheckStatus
 import app.halte.setup.SetupCheck
 import app.halte.setup.SetupChecks
-import app.halte.ui.components.Chip
 import app.halte.ui.components.CircleIconButton
 import app.halte.ui.components.HalteCard
+import app.halte.ui.components.IconTile
 import app.halte.ui.components.PillButton
 import app.halte.ui.components.PillKind
 import app.halte.ui.theme.Halte
@@ -88,7 +101,7 @@ fun SetupScreen(checks: List<SetupCheck>, onBack: () -> Unit, onRefresh: () -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
             Spacer(Modifier.width(14.dp))
-            Text("Réglages du téléphone", style = Halte.type.headline, color = p.ink)
+            Text("Réglages du téléphone", style = Halte.type.headline, color = p.ink, modifier = Modifier.weight(1f))
         }
 
         Progress(steps, focus)
@@ -132,14 +145,23 @@ fun SetupScreen(checks: List<SetupCheck>, onBack: () -> Unit, onRefresh: () -> U
     }
 }
 
+@Composable
+private fun CardHeading(icon: ImageVector, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconTile(icon)
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = Halte.type.title, modifier = Modifier.weight(1f))
+    }
+}
+
 /** Opens the latest APK in the browser: Halte itself has no Internet access. */
 @Composable
 private fun UpdateCard() {
     val p = Halte.palette
     val context = LocalContext.current
     HalteCard {
-        Text("Mettre à jour Halte", style = Halte.type.title)
-        Spacer(Modifier.height(4.dp))
+        CardHeading(Icons.Rounded.Download, "Mettre à jour Halte")
+        Spacer(Modifier.height(10.dp))
         Text(
             "Télécharge la dernière version dans ton navigateur, puis ouvre le fichier et touche « Mettre à jour ». " +
                 "Ne désinstalle pas Halte avant : tu garderas tes réglages et tes stats.",
@@ -160,18 +182,18 @@ private fun UpdateCard() {
 
 private const val LATEST_APK = "https://github.com/PbSchnedR/halte/releases/latest/download/halte.apk"
 
-/** One segment per step that matters; filled once done. */
+/** One segment per step that matters; filled once done, sun-coloured for the current one. The text below says the same. */
 @Composable
 private fun Progress(steps: List<SetupCheck>, focus: SetupCheck?) {
     val p = Halte.palette
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         steps.forEach { step ->
             val color = when {
-                step.done -> p.card
-                step == focus -> p.card.copy(alpha = 0.45f)
+                step.done -> p.primary
+                step == focus -> p.sun
                 else -> p.ink.copy(alpha = 0.12f)
             }
-            Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(color))
+            Box(Modifier.weight(1f).height(10.dp).clip(CircleShape).background(color))
         }
     }
 }
@@ -187,8 +209,19 @@ private fun StepCard(
     val p = Halte.palette
     val urgent = check.level == CheckLevel.REQUIRED && check.status == CheckStatus.MISSING
     HalteCard {
-        Chip(levelLabel(check.level) + if (number != null) " · étape $number" else "")
-        Spacer(Modifier.height(10.dp))
+        IconTile(
+            checkIcon(check.id),
+            container = if (urgent) p.accent else p.sun,
+            tint = if (urgent) p.onAccent else p.onSun,
+            size = 52.dp,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            levelLabel(check.level) + if (number != null) " · étape $number" else "",
+            style = Halte.type.label,
+            color = if (urgent) p.danger else p.inkMuted,
+        )
+        Spacer(Modifier.height(4.dp))
         Text(check.title, style = Halte.type.headline.copy(fontSize = 24.sp, lineHeight = 29.sp))
         Spacer(Modifier.height(8.dp))
         Text(check.body, style = Halte.type.body, color = p.inkMuted)
@@ -197,6 +230,16 @@ private fun StepCard(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 check.steps.forEachIndexed { i, text -> Instruction(i + 1, text) }
             }
+        }
+        if (check.id == "accessibility" && !check.done) {
+            // Android's own warning mentions seeing the screen: say what Halte really does with it.
+            Spacer(Modifier.height(16.dp))
+            Note(
+                Icons.Rounded.Visibility,
+                "Android peut t'avertir que Halte verra ton écran. Halte regarde seulement quelle app s'ouvre. " +
+                    "Il ne regarde ce qu'elle affiche que si tu lui demandes de bloquer ses vidéos courtes. " +
+                    "Rien ne quitte ton téléphone.",
+            )
         }
         Spacer(Modifier.height(18.dp))
         PillButton(
@@ -221,9 +264,11 @@ private fun StepCard(
 @Composable
 private fun Instruction(n: Int, text: String) {
     val p = Halte.palette
+    // Grows with the text so the number always fits.
+    val disc = with(LocalDensity.current) { 28.sp.toDp() }
     Row {
-        Box(Modifier.size(26.dp).clip(CircleShape).background(p.cardMuted), contentAlignment = Alignment.Center) {
-            Text("$n", style = Halte.type.bodySmall, color = p.ink)
+        Box(Modifier.size(disc).clip(CircleShape).background(p.primary), contentAlignment = Alignment.Center) {
+            Text("$n", style = Halte.type.label, color = p.onPrimary)
         }
         Spacer(Modifier.width(12.dp))
         Text(text, style = Halte.type.body, color = p.ink, modifier = Modifier.padding(top = 2.dp).weight(1f))
@@ -233,32 +278,32 @@ private fun Instruction(n: Int, text: String) {
 @Composable
 private fun DoneCard(onBack: () -> Unit) {
     val p = Halte.palette
-    HalteCard {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(p.primary), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = p.onPrimary, modifier = Modifier.size(26.dp))
-        }
+    HalteCard(color = p.good) {
+        IconTile(Icons.Rounded.Check, container = p.onGood, tint = p.good, size = 52.dp)
         Spacer(Modifier.height(14.dp))
-        Text("Tout est prêt.", style = Halte.type.headline.copy(fontSize = 24.sp, lineHeight = 29.sp))
+        Text("Tout est prêt.", style = Halte.type.headline, color = p.onGood)
         Spacer(Modifier.height(6.dp))
-        Text("Ouvre une app surveillée : la pause doit apparaître.", style = Halte.type.body, color = p.inkMuted)
+        Text("Ouvre une app surveillée : la pause doit apparaître.", style = Halte.type.body, color = p.onGood)
         if (SetupChecks.isXiaomi) {
             Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(HalteShapes.input).background(p.cardMuted).padding(14.dp),
-            ) {
-                Icon(Icons.Rounded.Lock, contentDescription = null, tint = p.ink, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Dernier conseil : dans les apps récentes, appuie longuement sur Halte puis sur le cadenas. " +
-                        "« Tout effacer » ne la fermera plus.",
-                    style = Halte.type.bodySmall,
-                    color = p.ink,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Note(
+                Icons.Rounded.Lock,
+                "Dernier conseil : dans les apps récentes, appuie longuement sur Halte puis sur le cadenas. " +
+                    "« Tout effacer » ne la fermera plus.",
+            )
         }
         Spacer(Modifier.height(18.dp))
         PillButton("Retour à l'accueil", onBack, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun Note(icon: ImageVector, text: String) {
+    val p = Halte.palette
+    Row(Modifier.fillMaxWidth().clip(HalteShapes.tile).background(p.cardMuted).padding(14.dp)) {
+        Icon(icon, contentDescription = null, tint = p.ink, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = Halte.type.bodySmall, color = p.ink, modifier = Modifier.weight(1f))
     }
 }
 
@@ -272,14 +317,15 @@ private fun AllChecks(checks: List<SetupCheck>, current: String?, onPick: (Strin
         checks.forEach { check ->
             val (disc, glyph, tint) = when {
                 check.done -> Triple(p.primary, Icons.Rounded.Check, p.onPrimary)
-                check.status == CheckStatus.UNKNOWN -> Triple(p.cardMuted, Icons.Rounded.QuestionMark, p.ink)
-                check.level == CheckLevel.OPTIONAL -> Triple(p.cardMuted, Icons.Rounded.PriorityHigh, p.inkMuted)
+                check.status == CheckStatus.UNKNOWN -> Triple(p.sun, Icons.Rounded.QuestionMark, p.onSun)
+                check.level == CheckLevel.OPTIONAL -> Triple(p.outline.copy(alpha = 0.25f), Icons.Rounded.PriorityHigh, p.ink)
                 else -> Triple(p.accent, Icons.Rounded.PriorityHigh, p.onAccent)
             }
             Row(
-                Modifier.fillMaxWidth().clip(HalteShapes.input)
+                Modifier.fillMaxWidth().clip(HalteShapes.tile)
+                    .background(if (check.id == current) p.cardMuted else Color.Transparent)
                     .clickable(enabled = !check.done) { onPick(check.id) }
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(32.dp).clip(CircleShape).background(disc), contentAlignment = Alignment.Center) {
@@ -289,12 +335,11 @@ private fun AllChecks(checks: List<SetupCheck>, current: String?, onPick: (Strin
                 Column(Modifier.weight(1f)) {
                     Text(check.title, style = Halte.type.label, color = p.ink)
                     Text(
-                        levelLabel(check.level) + " · " + statusLabel(check),
+                        levelLabel(check.level) + " · " + statusLabel(check) + if (check.id == current) " · en cours" else "",
                         style = Halte.type.bodySmall,
                         color = p.inkMuted,
                     )
                 }
-                if (check.id == current) Chip("en cours")
             }
         }
     }
@@ -309,15 +354,15 @@ private fun DiagnosticCard(checks: List<SetupCheck>) {
     var errors by remember(checks) { mutableStateOf(Diagnostics.errors(context)) }
     var copied by remember { mutableStateOf(false) }
     HalteCard {
-        Text("Diagnostic", style = Halte.type.title)
-        Spacer(Modifier.height(4.dp))
+        CardHeading(Icons.Rounded.BugReport, "Diagnostic")
+        Spacer(Modifier.height(10.dp))
         Text(Diagnostics.device(context), style = Halte.type.bodySmall, color = p.inkMuted)
         Spacer(Modifier.height(10.dp))
         Text(
             if (errors == null) "Aucune erreur enregistrée."
             else "Erreurs enregistrées. Copie le rapport et envoie-le pour qu'on trouve la cause.",
             style = Halte.type.bodySmall,
-            color = if (errors == null) p.inkMuted else p.accent,
+            color = if (errors == null) p.inkMuted else p.danger,
         )
         errors?.let {
             Spacer(Modifier.height(10.dp))
@@ -355,6 +400,16 @@ private fun DiagnosticCard(checks: List<SetupCheck>) {
             )
         }
     }
+}
+
+private fun checkIcon(id: String) = when (id) {
+    "autostart" -> Icons.Rounded.RestartAlt
+    "xiaomi" -> Icons.Rounded.Layers
+    "vendor" -> Icons.Rounded.PhoneAndroid
+    "battery" -> Icons.Rounded.BatteryChargingFull
+    "accessibility" -> Icons.Rounded.AccessibilityNew
+    "usage" -> Icons.Rounded.Schedule
+    else -> Icons.Rounded.Tune
 }
 
 private fun levelLabel(level: CheckLevel) = when (level) {
