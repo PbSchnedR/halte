@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.HorizontalDivider
@@ -49,10 +50,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.halte.data.DayUsage
+import app.halte.data.Gratitude
 import app.halte.data.OpenAttempt
 import app.halte.data.formatDuration
 import app.halte.ui.components.AppIcon
@@ -172,6 +175,10 @@ fun StatsScreen(
     usageOn: Boolean,
     goalMinutes: Int,
     guarded: Set<String>,
+    journal: List<Gratitude>,
+    /** At least one app uses the gratitude challenge. */
+    gratitudeOn: Boolean,
+    onJournal: () -> Unit,
     onEnableUsage: () -> Unit,
     onEdit: (String) -> Unit,
 ) {
@@ -219,16 +226,47 @@ fun StatsScreen(
         if (oldest == null) {
             EmptyCard(hasApps = guarded.isNotEmpty())
             if (!usageOn) UsageAccessCard(onEnableUsage)
+            if (gratitudeOn || journal.isNotEmpty()) JournalCard(journal, onJournal)
             return@Column
         }
 
         HeroCard(r)
         if (!usageOn) UsageAccessCard(onEnableUsage)
         ChartCard(r, goalMinutes)
+        if (gratitudeOn || journal.isNotEmpty()) JournalCard(journal, onJournal)
         if (r.byTime && r.attempts.isNotEmpty()) AvoidedCard(r)
         if (r.apps.isNotEmpty()) RankingCard(r, byPkg, guarded, onEdit)
         r.risk?.let { RiskCard(it, labelOf(it.topPackage, byPkg)) { onEdit(it.topPackage) } }
         if (r.answers.isNotEmpty()) AnswersCard(r.answers)
+    }
+}
+
+/** The way to everything the user wrote, whatever the period shown. */
+@Composable
+private fun JournalCard(journal: List<Gratitude>, onOpen: () -> Unit) {
+    val p = Halte.palette
+    HalteCard(Modifier.clip(HalteShapes.card).clickable(role = Role.Button, onClick = onOpen)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Favorite, container = p.accent, tint = p.onAccent)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Tes bonnes choses", style = Halte.type.title, color = p.ink)
+                Text(
+                    when (journal.size) {
+                        0 -> "Tes réponses au défi Gratitude s'afficheront ici."
+                        1 -> "1 note"
+                        else -> "${journal.size} notes"
+                    },
+                    style = Halte.type.bodySmall,
+                    color = p.inkMuted,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = p.ink)
+        }
+        journal.firstOrNull()?.let {
+            Spacer(Modifier.height(12.dp))
+            Text("« ${it.text} »", style = Halte.type.body, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

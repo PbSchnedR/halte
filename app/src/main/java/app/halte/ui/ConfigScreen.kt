@@ -114,6 +114,7 @@ fun ConfigScreen(
     var options by rememberSaveable { mutableStateOf(initial.answerOptions) }
     var confirm by rememberSaveable { mutableStateOf(initial.confirmBeforeOpen) }
     var askDuration by rememberSaveable { mutableStateOf(initial.askDuration) }
+    var longStays by rememberSaveable { mutableStateOf(initial.longStays) }
     var interrupt by rememberSaveable { mutableIntStateOf(initial.interruptMinutes) }
     /** Comes back when the switch is turned off then on again. */
     var lastInterrupt by rememberSaveable {
@@ -142,6 +143,7 @@ fun ConfigScreen(
         answerOptions = options.trim(),
         confirmBeforeOpen = confirm,
         askDuration = askDuration,
+        longStays = longStays,
         interruptMinutes = interrupt,
         blockShorts = blockShorts,
         showShortcuts = showShortcuts,
@@ -287,6 +289,18 @@ fun ConfigScreen(
                     subtitle = if (askDuration) "Tu dis combien de temps tu veux en ouvrant $label. Halte revient quand c'est fini."
                     else "Halte ne te demande pas combien de temps tu veux.",
                 )
+                AnimatedVisibility(askDuration) {
+                    Column {
+                        CardDivider()
+                        SwitchRow(
+                            "Longues durées",
+                            longStays,
+                            { longStays = it },
+                            subtitle = if (longStays) "Jusqu'à 2 h, pour regarder une vidéo longue sans être coupé."
+                            else "15 min au plus. Active-les pour les vidéos longues.",
+                        )
+                    }
+                }
                 AnimatedVisibility(!askDuration) {
                     Column {
                         CardDivider()
@@ -580,7 +594,7 @@ private fun ChallengeTile(challenge: Challenge, checked: Boolean, onChange: (Boo
                     Challenge.BREATH -> "Attendre en suivant ton souffle."
                     Challenge.SHAKE -> "Bouger un peu avant d'entrer."
                     Challenge.MEMORY -> "Un petit jeu de mémoire."
-                    Challenge.GRATITUDE -> "Écrire une chose qui t'a fait du bien."
+                    Challenge.GRATITUDE -> "Écrire une chose qui t'a fait du bien. À relire dans Stats."
                 },
                 style = Halte.type.bodySmall,
                 color = p.inkMuted,

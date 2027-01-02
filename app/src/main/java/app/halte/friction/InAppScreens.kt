@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
+import app.halte.data.formatStay
 import app.halte.ui.components.PillKind
 import app.halte.ui.theme.Halte
 
@@ -31,11 +32,12 @@ internal fun InterruptionScreen(
     minutes: Int,
     chosenMinutes: Int?,
     timerSeconds: Int,
-    nextMinutes: Int,
+    /** Minutes the user may add. 0 = without a limit. */
+    more: List<Int>,
     instead: List<InsteadApp>,
     onInstead: (String) -> Unit,
     onStop: () -> Unit,
-    onContinue: () -> Unit,
+    onContinue: (Int) -> Unit,
 ) {
     var waited by rememberSaveable { mutableStateOf(false) }
     val waiting = timerSeconds > 0 && !waited
@@ -47,12 +49,14 @@ internal fun InterruptionScreen(
         actions = {
             PauseButton("J'arrête là", onClick = onStop)
             if (ready && !waiting) {
-                Spacer(Modifier.height(8.dp))
-                PauseButton(
-                    if (nextMinutes > 0) "Encore $nextMinutes min" else "Continuer",
-                    onClick = onContinue,
-                    kind = PillKind.Ghost,
-                )
+                more.forEach { next ->
+                    Spacer(Modifier.height(8.dp))
+                    PauseButton(
+                        if (next > 0) "Encore ${formatStay(next)}" else "Continuer",
+                        onClick = { onContinue(next) },
+                        kind = PillKind.Ghost,
+                    )
+                }
             }
         },
     ) {
@@ -70,11 +74,11 @@ internal fun InterruptionScreen(
             Spacer(Modifier.height(8.dp))
             Detail(
                 buildString {
-                    if (chosenMinutes != null) append("Tes $chosenMinutes min sont passées.")
+                    if (chosenMinutes != null) append(if (chosenMinutes < 60) "Tes $chosenMinutes min sont passées." else "${formatStay(chosenMinutes)}, c'est passé.")
                     // The total only says something more once the user has gone on for longer than planned.
                     if (chosenMinutes == null || minutes > chosenMinutes) {
                         if (isNotEmpty()) append(' ')
-                        append("Ça fait $minutes min que tu es sur $label.")
+                        append("Ça fait ${formatStay(minutes)} que tu es sur $label.")
                     }
                     if (idea != null) append(" Et si tu faisais ça plutôt\u00A0?")
                 }

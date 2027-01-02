@@ -47,6 +47,8 @@ data class AppRule(
     @ColumnInfo(defaultValue = "0") val dailyLimitMinutes: Int = 0,
     /** With [enabled] off: when to turn it back on by itself. 0 = never. */
     @ColumnInfo(defaultValue = "0") val pausedUntil: Long = 0,
+    /** With [askDuration]: offer up to two hours, for apps with long videos. */
+    @ColumnInfo(defaultValue = "0") val longStays: Boolean = false,
 ) {
     val challengeList: List<Challenge>
         get() = challenges.split(';').mapNotNull { name -> Challenge.entries.firstOrNull { it.name == name } }
@@ -63,6 +65,7 @@ data class AppRule(
             packageName = pkg,
             question = "Pourquoi tu ouvres $label, là ?",
             answerOptions = "Par réflexe ; Je m'ennuie ; Un message à lire ; Poster quelque chose",
+            longStays = pkg in LONG_VIDEO_APPS,
         )
     }
 }
@@ -89,6 +92,14 @@ data class OpenAttempt(
 data class Idea(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val text: String,
+)
+
+/** What the user wrote for [Challenge.GRATITUDE]. */
+@Entity(tableName = "gratitude")
+data class Gratitude(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val timestamp: Long,
 )
 
 /** App-wide settings, stored as text. */
@@ -177,6 +188,15 @@ interface HalteDao {
     @Delete
     suspend fun deleteIdea(idea: Idea)
 
+    @Query("SELECT * FROM gratitude ORDER BY timestamp DESC")
+    fun observeGratitudes(): Flow<List<Gratitude>>
+
+    @Insert
+    suspend fun insertGratitude(entry: Gratitude)
+
+    @Delete
+    suspend fun deleteGratitude(entry: Gratitude)
+
     @Query("SELECT value FROM setting WHERE `key` = :key")
     fun observeSetting(key: String): Flow<String?>
 
@@ -259,9 +279,18 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** Long stays, on at once where long videos are the point, and the gratitude journal. */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN longStays INTEGER NOT NULL DEFAULT 0")
+        LONG_VIDEO_APPS.forEach { db.execSQL("UPDATE app_rule SET longStays = 1 WHERE packageName = ?", arrayOf(it)) }
+        db.execSQL("CREATE TABLE gratitude (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, text TEXT NOT NULL, timestamp INTEGER NOT NULL)")
+    }
+}
+
 @Database(
-    entities = [AppRule::class, OpenAttempt::class, Idea::class, Setting::class, DayUsage::class, DayResult::class],
-    version = 4,
+    entities = [AppRule::class, OpenAttempt::class, Idea::class, Setting::class, DayUsage::class, DayResult::class, Gratitude::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class HalteDatabase : RoomDatabase() {
@@ -274,7 +303,7 @@ abstract class HalteDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, HalteDatabase::class.java, "halte.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).addCallback(object : Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultIdeas(db)
                 }).build().also { instance = it }
             }

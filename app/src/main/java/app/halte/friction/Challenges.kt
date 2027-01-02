@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -94,6 +95,7 @@ internal fun ChallengeStep(
     onWaitInstead: () -> Unit,
     instead: List<InsteadApp>,
     onInstead: (String) -> Unit,
+    onGratitude: (String) -> Unit,
     onDone: () -> Unit,
 ) {
     PauseColumn {
@@ -105,7 +107,7 @@ internal fun ChallengeStep(
             )
             Challenge.SHAKE -> ShakeChallenge(onDone)
             Challenge.MEMORY -> MemoryChallenge(onDone)
-            Challenge.GRATITUDE -> GratitudeChallenge(onDone)
+            Challenge.GRATITUDE -> GratitudeChallenge { onGratitude(it); onDone() }
         }
         if (!waitInstead && challenge != Challenge.BREATH) {
             Spacer(Modifier.height(8.dp))
@@ -370,9 +372,8 @@ private fun MemoryTileButton(
 }
 
 @Composable
-private fun GratitudeChallenge(onDone: () -> Unit) {
-    // Plain remember on purpose: what is written here never leaves this composable.
-    var text by remember { mutableStateOf("") }
+private fun GratitudeChallenge(onWritten: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
     HalteCard {
         Text("Une bonne chose aujourd'hui\u00A0?", style = Halte.type.headline, color = Halte.palette.ink)
         Spacer(Modifier.height(16.dp))
@@ -381,10 +382,10 @@ private fun GratitudeChallenge(onDone: () -> Unit) {
             value = text,
             onValueChange = { text = it },
             placeholder = "Un café au soleil, un message…",
-            helper = "Ce que tu écris n'est enregistré nulle part.",
+            helper = "Gardé dans Stats, sur ce téléphone seulement.",
             singleLine = false,
         )
         Spacer(Modifier.height(16.dp))
-        PauseButton("Continuer", onClick = onDone, kind = PillKind.Soft, enabled = text.isNotBlank())
+        PauseButton("Continuer", onClick = { onWritten(text.trim()) }, kind = PillKind.Soft, enabled = text.isNotBlank())
     }
 }

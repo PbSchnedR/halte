@@ -35,7 +35,9 @@ import app.halte.data.AppRule
 import app.halte.data.Challenge
 import app.halte.data.Lock
 import app.halte.data.formatDuration
+import app.halte.data.formatStay
 import app.halte.data.ordinal
+import app.halte.data.stays
 import app.halte.shortcuts.Shortcut
 import app.halte.ui.components.HalteCard
 import app.halte.ui.components.LabeledField
@@ -43,8 +45,6 @@ import app.halte.ui.components.PillKind
 import app.halte.ui.theme.Halte
 
 internal class PauseData(val rule: AppRule, val attemptToday: Int, val shortcuts: List<Shortcut>, val lock: Lock?)
-
-private val DURATIONS = listOf(2, 5, 10, 15)
 
 /**
  * Minutes before interrupting when the user did not choose them. Someone who wants to be asked for a duration
@@ -65,6 +65,7 @@ internal fun PauseFlow(
     /** Comes a moment later: the pause never waits for it. */
     instead: List<InsteadApp>,
     onAnswer: (String) -> Unit,
+    onGratitude: (String) -> Unit,
     onOpen: (minutes: Int, chosen: Boolean, shortcut: Shortcut?) -> Unit,
     onInstead: (String) -> Unit,
     onAbandon: () -> Unit,
@@ -75,7 +76,7 @@ internal fun PauseFlow(
         subtitle = data?.let { "${ordinal(it.attemptToday)} tentative aujourd'hui" },
         actions = { PauseButton("Je n'ouvre pas", onClick = onAbandon) },
     ) {
-        if (data != null) Steps(label, data, usageTodayMs, instead, onAnswer, onOpen, onInstead)
+        if (data != null) Steps(label, data, usageTodayMs, instead, onAnswer, onGratitude, onOpen, onInstead)
     }
 }
 
@@ -86,6 +87,7 @@ private fun Steps(
     usageTodayMs: Long?,
     instead: List<InsteadApp>,
     onAnswer: (String) -> Unit,
+    onGratitude: (String) -> Unit,
     onOpen: (minutes: Int, chosen: Boolean, shortcut: Shortcut?) -> Unit,
     onInstead: (String) -> Unit,
 ) {
@@ -132,6 +134,7 @@ private fun Steps(
                 onWaitInstead = { waitInstead = true },
                 instead = instead,
                 onInstead = onInstead,
+                onGratitude = { if (at == index) onGratitude(it) },
                 onDone = { leave(at) },
             )
             Step.QUESTION -> QuestionStep(rule.question, rule.options) {
@@ -222,9 +225,9 @@ private fun ConfirmStep(
         if (rule.confirmBeforeOpen) ChoiceTitle(howLong)
         else if (data.shortcuts.isNotEmpty()) ChoiceTitle("Ou ouvrir pour…")
         else Spacer(Modifier.height(20.dp))
-        ChoiceGrid(DURATIONS, columns = 2) { minutes, modifier ->
+        ChoiceGrid(stays(rule), columns = 2) { minutes, modifier ->
             PauseButton(
-                "$minutes min",
+                formatStay(minutes),
                 onClick = { onOpen(minutes, true, null) },
                 modifier = modifier,
                 kind = PillKind.Cream,

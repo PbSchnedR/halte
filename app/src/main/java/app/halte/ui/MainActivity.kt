@@ -44,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.halte.data.AppRule
+import app.halte.data.Challenge
 import app.halte.data.HalteDatabase
 import app.halte.data.Idea
 import app.halte.data.Protection
@@ -84,6 +85,7 @@ private const val IDEAS = "ideas"
 private const val GOAL = "goal"
 private const val GUARDS = "guards"
 private const val INSTEAD = "instead"
+private const val JOURNAL = "journal"
 private const val CONFIG = "config:"
 
 /** A little over a year, so the yearly stats can be compared with the month before. */
@@ -125,6 +127,7 @@ private fun HalteApp() {
     val readScreen = settings.firstOrNull { it.key == SettingKey.READ_SCREEN }?.value
     val protection = remember(settings) { Protection.of(settings) }
     val ideas by remember { dao.observeIdeas() }.collectAsStateWithLifecycle(emptyList())
+    val journal by remember { dao.observeGratitudes() }.collectAsStateWithLifecycle(emptyList())
     val apps by produceState<List<InstalledApp>?>(null) {
         value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
     }
@@ -224,12 +227,20 @@ private fun HalteApp() {
                         usageOn = usageOn,
                         goalMinutes = goalMinutes,
                         guarded = guarded,
+                        journal = journal,
+                        gratitudeOn = rules.any { Challenge.GRATITUDE in it.challengeList },
+                        onJournal = { route = JOURNAL },
                         onEnableUsage = {
                             context.startActivity(
                                 Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                         },
                         onEdit = { route = CONFIG + it },
+                    )
+                    r == JOURNAL -> JournalScreen(
+                        entries = journal,
+                        onRemove = { scope.launch { dao.deleteGratitude(it) } },
+                        onBack = back,
                     )
                     r == GOAL -> GoalScreen(
                         goalMinutes = goalMinutes,

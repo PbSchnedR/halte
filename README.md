@@ -7,7 +7,7 @@ Halte est une app Android open source de bien-être numérique. Tu choisis les a
 - **une pause**, avec un défi au choix : respirer, secouer le téléphone, retenir une suite de cases ou écrire une chose bien de ta journée. Si tu en coches plusieurs, Halte en tire un au hasard ;
 - **une question** (« Pourquoi tu ouvres Instagram, là ? »), en réponse libre ou à choix ;
 - **une confirmation** : « Es-tu sûr de vouloir ouvrir Instagram ? C'est la 4e fois que tu essaies aujourd'hui. Tu y as déjà passé 52 min. » ;
-- **une durée** : « Tu y vas pour combien de temps ? » 2, 5, 10 ou 15 min, et Halte revient à la fin ;
+- **une durée** : « Tu y vas pour combien de temps ? » de 2 à 15 min, ou jusqu'à 2 h pour les apps à vidéos longues comme YouTube, et Halte revient à la fin ;
 - **une interruption** à la fin du temps choisi, ou toutes les N minutes, avec une idée de quoi faire plutôt, piochée au hasard dans ta liste ;
 - **le blocage de Reels, Shorts ou Spotlight**, icône comprise, en gardant le reste de l'app (en option, voir plus bas) ;
 - **Instagram sans suggestions** : le fil suggéré et Explorer sont masqués, et un bouton ouvre le fil des comptes que tu suis (en option) ;

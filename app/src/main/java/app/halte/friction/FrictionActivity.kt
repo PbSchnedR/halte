@@ -15,12 +15,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import app.halte.data.AppRule
+import app.halte.data.Gratitude
 import app.halte.data.HalteDao
 import app.halte.data.HalteDatabase
 import app.halte.data.OpenAttempt
 import app.halte.data.Outcome
 import app.halte.data.Protection
 import app.halte.data.UsageTime
+import app.halte.data.extensions
 import app.halte.data.lockOf
 import app.halte.data.startOfDayMillis
 import app.halte.service.OpenSessions
@@ -132,6 +134,10 @@ class FrictionActivity : ComponentActivity() {
                 data = loaded,
                 usageTodayMs = usage,
                 onAnswer = { answer = it },
+                onGratitude = { text ->
+                    val entry = Gratitude(text = text, timestamp = System.currentTimeMillis())
+                    recordScope.launch { dao.insertGratitude(entry) }
+                },
                 instead = instead,
                 onOpen = ::open,
                 onInstead = ::openInstead,
@@ -160,7 +166,6 @@ class FrictionActivity : ComponentActivity() {
         }
         val rule = loaded?.first
         val chosen = chosenMinutes[targetPkg]
-        val nextMinutes = chosen ?: rule?.sessionMinutes ?: 0
         InterruptionScreen(
             label = label,
             icon = icon,
@@ -169,11 +174,11 @@ class FrictionActivity : ComponentActivity() {
             minutes = ((startedAt - since) / 60_000).toInt().coerceAtLeast(1),
             chosenMinutes = chosen,
             timerSeconds = rule?.timerSeconds ?: 0,
-            nextMinutes = nextMinutes,
+            more = extensions(chosen, rule?.sessionMinutes ?: 0),
             instead = instead(dao),
             onInstead = ::openInstead,
             onStop = ::goHome,
-            onContinue = { backToApp(nextMinutes, since) },
+            onContinue = { backToApp(it, since) },
         )
     }
 

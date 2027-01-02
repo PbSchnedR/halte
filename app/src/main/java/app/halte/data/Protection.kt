@@ -110,8 +110,8 @@ private fun lessBreath(old: AppRule, new: AppRule): Boolean {
 }
 
 private fun lessInterrupted(old: AppRule, new: AppRule): Boolean {
-    if (new.askDuration) return false
+    if (new.askDuration) return new.longStays && if (old.askDuration) !old.longStays else old.interruptMinutes > 0
     if (new.interruptMinutes == 0) return old.askDuration || old.interruptMinutes > 0
     return !old.askDuration && old.interruptMinutes in 1 until new.interruptMinutes ||
-        old.askDuration && new.interruptMinutes > 15
+        old.askDuration && new.interruptMinutes > stays(old).last()
 }
