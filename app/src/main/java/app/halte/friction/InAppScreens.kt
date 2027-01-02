@@ -32,6 +32,8 @@ internal fun InterruptionScreen(
     chosenMinutes: Int?,
     timerSeconds: Int,
     nextMinutes: Int,
+    instead: List<InsteadApp>,
+    onInstead: (String) -> Unit,
     onStop: () -> Unit,
     onContinue: () -> Unit,
 ) {
@@ -77,6 +79,7 @@ internal fun InterruptionScreen(
                     if (idea != null) append(" Et si tu faisais ça plutôt\u00A0?")
                 }
             )
+            InsteadRow(instead, onInstead)
         }
     }
 }

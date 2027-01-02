@@ -44,11 +44,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.halte.R
 import app.halte.data.AppRule
 import app.halte.data.Challenge
 import app.halte.ui.components.HalteCard
@@ -90,6 +92,8 @@ internal fun ChallengeStep(
     timerSeconds: Int,
     waitInstead: Boolean,
     onWaitInstead: () -> Unit,
+    instead: List<InsteadApp>,
+    onInstead: (String) -> Unit,
     onDone: () -> Unit,
 ) {
     PauseColumn {
@@ -107,6 +111,7 @@ internal fun ChallengeStep(
             Spacer(Modifier.height(8.dp))
             PauseButton("Je ne peux pas, attendre à la place", onClick = onWaitInstead, kind = PillKind.Ghost)
         }
+        InsteadRow(instead, onInstead)
     }
 }
 
@@ -132,6 +137,9 @@ private class BreathClock(seconds: Int) {
     private fun ease(x: Float) = ((1 - cos(x * PI)) / 2).toFloat()
 }
 
+/** Time left to answer after a wait, before the screen may turn off. */
+private const val ANSWER_MS = 30_000L
+
 /** The arch breathing for [seconds], with the pace in words below it. */
 @Composable
 internal fun BreathArch(seconds: Int, onDone: () -> Unit) {
@@ -139,6 +147,18 @@ internal fun BreathArch(seconds: Int, onDone: () -> Unit) {
     val clock = remember(seconds) { BreathClock(seconds) }
     val motion = motionAllowed()
     val done by rememberUpdatedState(onDone)
+    // Nobody touches the screen while breathing: if it went to sleep, the wait would start all over.
+    // It stays on a little longer: the last touch is long ago, so Android would turn it off before the user can answer.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.removeCallbacks(view.getTag(R.id.let_sleep) as? Runnable)
+        view.keepScreenOn = true
+        onDispose {
+            val letSleep = Runnable { view.keepScreenOn = false }
+            view.setTag(R.id.let_sleep, letSleep)
+            view.postDelayed(letSleep, ANSWER_MS)
+        }
+    }
     LaunchedEffect(clock) {
         // Real time, not an animation: with animations off in the system (or by a battery saver) those end at once.
         val start = SystemClock.elapsedRealtime()

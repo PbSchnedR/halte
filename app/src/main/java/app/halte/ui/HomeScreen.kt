@@ -57,6 +57,8 @@ import app.halte.data.streakOf
 import app.halte.setup.SetupCheck
 import app.halte.setup.blocking
 import app.halte.setup.needsAttention
+import app.halte.data.formatMoment
+import app.halte.shorts.ScreenMap
 import app.halte.shorts.ShortVideos
 import app.halte.ui.components.AppIcon
 import app.halte.ui.components.CircleIconButton
@@ -421,7 +423,7 @@ private fun GuardedRow(app: InstalledApp?, rule: AppRule, attemptsToday: Int, us
 
 /** What happens when the app is opened, in a few words. */
 fun ruleSummary(rule: AppRule): String {
-    if (!rule.enabled) return "En pause"
+    if (!rule.enabled) return if (rule.pausedUntil > 0) "En pause, reprend ${formatMoment(rule.pausedUntil)}" else "En pause"
     return buildList {
         val challenges = rule.challengeList.distinct()
         val single = challenges.singleOrNull()
@@ -437,6 +439,8 @@ fun ruleSummary(rule: AppRule): String {
         else if (rule.interruptMinutes > 0) add("rappel ${rule.interruptMinutes} min")
         val shorts = ShortVideos.nameFor(rule.packageName)
         if (rule.blockShorts && shorts != null) add("$shorts bloqués")
+        if (rule.hideFeed && ScreenMap.canHideFeed(rule.packageName)) add("fil masqué")
+        if (rule.dailyLimitMinutes > 0) add("${rule.dailyLimitMinutes} min par jour")
     }.ifEmpty { listOf("compteur seul") }.joinToString(", ")
 }
 

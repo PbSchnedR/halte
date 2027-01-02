@@ -46,6 +46,9 @@ fun PickerScreen(
     guarded: Set<String>,
     onPick: (String) -> Unit,
     onBack: () -> Unit,
+    title: String = "Ajouter une app",
+    allTaken: String = "Toutes tes apps sont déjà surveillées.",
+    example: String = "Instagram, TikTok, YouTube…",
 ) {
     val p = Halte.palette
     var filter by rememberSaveable { mutableStateOf("") }
@@ -55,7 +58,7 @@ fun PickerScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack)
             Spacer(Modifier.width(14.dp))
-            Text("Ajouter une app", style = Halte.type.headline, color = p.ink, modifier = Modifier.weight(1f))
+            Text(title, style = Halte.type.headline, color = p.ink, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(8.dp))
 
@@ -71,7 +74,7 @@ fun PickerScreen(
                     label = "Rechercher",
                     value = filter,
                     onValueChange = { filter = it },
-                    placeholder = "Instagram, TikTok, YouTube…",
+                    placeholder = example,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -93,7 +96,7 @@ fun PickerScreen(
             }
             if (shown.isEmpty()) {
                 Text(
-                    if (filter.isBlank()) "Toutes tes apps sont déjà surveillées." else "Aucune app ne correspond à « ${filter.trim()} ».",
+                    if (filter.isBlank()) allTaken else "Aucune app ne correspond à « ${filter.trim()} ».",
                     style = Halte.type.body,
                     color = p.inkMuted,
                     modifier = Modifier.padding(20.dp),

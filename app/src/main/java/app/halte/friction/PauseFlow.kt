@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.halte.data.AppRule
 import app.halte.data.Challenge
+import app.halte.data.Lock
 import app.halte.data.formatDuration
 import app.halte.data.ordinal
 import app.halte.shortcuts.Shortcut
@@ -41,7 +42,7 @@ import app.halte.ui.components.LabeledField
 import app.halte.ui.components.PillKind
 import app.halte.ui.theme.Halte
 
-internal class PauseData(val rule: AppRule, val attemptToday: Int, val shortcuts: List<Shortcut>)
+internal class PauseData(val rule: AppRule, val attemptToday: Int, val shortcuts: List<Shortcut>, val lock: Lock?)
 
 private val DURATIONS = listOf(2, 5, 10, 15)
 
@@ -61,8 +62,11 @@ internal fun PauseFlow(
     icon: ImageBitmap?,
     data: PauseData?,
     usageTodayMs: Long?,
+    /** Comes a moment later: the pause never waits for it. */
+    instead: List<InsteadApp>,
     onAnswer: (String) -> Unit,
     onOpen: (minutes: Int, chosen: Boolean, shortcut: Shortcut?) -> Unit,
+    onInstead: (String) -> Unit,
     onAbandon: () -> Unit,
 ) {
     PauseFrame(
@@ -71,7 +75,7 @@ internal fun PauseFlow(
         subtitle = data?.let { "${ordinal(it.attemptToday)} tentative aujourd'hui" },
         actions = { PauseButton("Je n'ouvre pas", onClick = onAbandon) },
     ) {
-        if (data != null) Steps(label, data, usageTodayMs, onAnswer, onOpen)
+        if (data != null) Steps(label, data, usageTodayMs, instead, onAnswer, onOpen, onInstead)
     }
 }
 
@@ -80,8 +84,10 @@ private fun Steps(
     label: String,
     data: PauseData,
     usageTodayMs: Long?,
+    instead: List<InsteadApp>,
     onAnswer: (String) -> Unit,
     onOpen: (minutes: Int, chosen: Boolean, shortcut: Shortcut?) -> Unit,
+    onInstead: (String) -> Unit,
 ) {
     val rule = data.rule
     val context = LocalContext.current
@@ -124,6 +130,8 @@ private fun Steps(
                 timerSeconds = rule.timerSeconds,
                 waitInstead = waitInstead,
                 onWaitInstead = { waitInstead = true },
+                instead = instead,
+                onInstead = onInstead,
                 onDone = { leave(at) },
             )
             Step.QUESTION -> QuestionStep(rule.question, rule.options) {

@@ -30,16 +30,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.halte.data.Idea
+import app.halte.ui.components.AppIcon
 import app.halte.ui.components.CircleIconButton
 import app.halte.ui.components.HalteCard
 import app.halte.ui.components.IconTile
 import app.halte.ui.components.LabeledField
 import app.halte.ui.components.PillButton
+import app.halte.ui.components.PillKind
 import app.halte.ui.theme.Halte
+
+/** What fits on one row of the pause. */
+const val MAX_INSTEAD = 4
 
 /** Things to do instead, shared by every app. One is picked at random at each interruption. */
 @Composable
-fun IdeasScreen(ideas: List<Idea>, onAdd: (String) -> Unit, onRemove: (Idea) -> Unit, onBack: () -> Unit) {
+fun IdeasScreen(ideas: List<Idea>, onAdd: (String) -> Unit, onRemove: (Idea) -> Unit, onBack: () -> Unit,
+    instead: List<InstalledApp>, onPickApp: () -> Unit, onRemoveApp: (String) -> Unit,
+) {
     val p = Halte.palette
     var text by rememberSaveable { mutableStateOf("") }
 
@@ -57,10 +64,36 @@ fun IdeasScreen(ideas: List<Idea>, onAdd: (String) -> Unit, onRemove: (Idea) -> 
             Text("À faire plutôt", style = Halte.type.headline, color = p.onSun)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Quand Halte t'interrompt, il te propose une de ces idées au hasard. La liste sert pour toutes tes apps.",
+                "Quand Halte t'interrompt, il te propose une de ces idées au hasard. Pendant la pause, il te propose aussi les apps que tu choisis ici.",
                 style = Halte.type.body,
                 color = p.onSun,
             )
+        }
+
+        HalteCard {
+            Text("Apps à ouvrir à la place", style = Halte.type.title, color = p.ink)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (instead.isEmpty()) "Un livre, de la musique, un podcast… Elles s'affichent pendant que tu respires."
+                else "Elles s'affichent pendant que tu respires.",
+                style = Halte.type.body, color = p.inkMuted,
+            )
+            Spacer(Modifier.height(8.dp))
+            instead.forEach { app ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(app.icon, size = 44.dp, disc = p.cardMuted)
+                    Spacer(Modifier.width(12.dp))
+                    Text(app.label, style = Halte.type.label, color = p.ink, modifier = Modifier.weight(1f))
+                    CircleIconButton(
+                        Icons.Rounded.Close, "Enlever ${app.label}", { onRemoveApp(app.packageName) },
+                        container = p.cardMuted, size = 48.dp,
+                    )
+                }
+            }
+            if (instead.size < MAX_INSTEAD) {
+                Spacer(Modifier.height(6.dp))
+                PillButton("Choisir une app", onPickApp, Modifier.fillMaxWidth(), kind = PillKind.Soft, icon = Icons.Rounded.Add)
+            }
         }
 
         HalteCard {

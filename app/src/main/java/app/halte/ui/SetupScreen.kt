@@ -237,7 +237,7 @@ private fun StepCard(
             Note(
                 Icons.Rounded.Visibility,
                 "Android peut t'avertir que Halte verra ton écran. Halte regarde seulement quelle app s'ouvre. " +
-                    "Il ne regarde ce qu'elle affiche que si tu lui demandes de bloquer ses vidéos courtes. " +
+                    "Il ne regarde ce qu'elle affiche que si tu lui demandes de bloquer ses vidéos courtes ou ses suggestions. " +
                     "Rien ne quitte ton téléphone.",
             )
         }

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -44,9 +46,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
 import app.halte.data.Idea
+import app.halte.data.Protection
 import app.halte.data.Setting
 import app.halte.data.SettingKey
 import app.halte.data.UsageTime
+import app.halte.data.isEasier
+import app.halte.data.startOfNextDay
 import app.halte.data.setGoal
 import app.halte.data.startOfDayMillis
 import app.halte.data.syncHistory
@@ -77,6 +82,8 @@ private const val PICKER = "picker"
 private const val SETUP = "setup"
 private const val IDEAS = "ideas"
 private const val GOAL = "goal"
+private const val GUARDS = "guards"
+private const val INSTEAD = "instead"
 private const val CONFIG = "config:"
 
 /** A little over a year, so the yearly stats can be compared with the month before. */
@@ -104,6 +111,7 @@ private fun HalteApp() {
         usageOn = UsageTime.hasAccess(context)
         day = LocalDate.now()
         resumes++
+        scope.launch { dao.endPauses(System.currentTimeMillis()) }
     }
 
     val rules by remember { dao.observeRules() }.collectAsStateWithLifecycle(emptyList())
@@ -113,7 +121,9 @@ private fun HalteApp() {
         .collectAsStateWithLifecycle(emptyList())
     val results by remember { dao.observeDayResults() }.collectAsStateWithLifecycle(emptyList())
     val goal by remember { dao.observeSetting(SettingKey.DAILY_GOAL) }.collectAsStateWithLifecycle(null)
-    val readScreen by remember { dao.observeSetting(SettingKey.READ_SCREEN) }.collectAsStateWithLifecycle(null)
+    val settings by remember { dao.observeSettings() }.collectAsStateWithLifecycle(emptyList())
+    val readScreen = settings.firstOrNull { it.key == SettingKey.READ_SCREEN }?.value
+    val protection = remember(settings) { Protection.of(settings) }
     val ideas by remember { dao.observeIdeas() }.collectAsStateWithLifecycle(emptyList())
     val apps by produceState<List<InstalledApp>?>(null) {
         value = withContext(Dispatchers.IO) { loadLaunchableApps(context) }
@@ -136,6 +146,22 @@ private fun HalteApp() {
     var tab by rememberSaveable { mutableStateOf(HOME) }
     val back = { route = tab }
 
+    // Anything that makes a rule easier goes through a wait first, see EasierScreen.
+    var easier by remember { mutableStateOf<Easier?>(null) }
+    fun save(rule: AppRule) = scope.launch { dao.upsertRule(rule) }
+    fun put(key: String, value: String) = scope.launch { dao.putSetting(Setting(key, value)) }
+    fun pause(rule: AppRule, label: String, then: () -> Unit = {}) {
+        val until = { at: Long -> easier = null; save(rule.copy(enabled = false, pausedUntil = at)); then() }
+        easier = Easier(
+            "Mettre $label en pause",
+            listOf(
+                EasierChoice("Pendant 1 heure") { until(System.currentTimeMillis() + 3_600_000) },
+                EasierChoice("Jusqu'à demain") { until(startOfNextDay()) },
+                EasierChoice("Jusqu'à ce que je la réactive") { until(0) },
+            ),
+        )
+    }
+
     // Right after an update or a restart of the phone, Android needs a moment to start the service again.
     // Without looking twice, Halte would tell the user to fix something that is fixing itself.
     var sentToSetup by rememberSaveable { mutableStateOf(route == SETUP) }
@@ -150,6 +176,7 @@ private fun HalteApp() {
     }
     BackHandler(enabled = route != HOME) { if (route == tab) { tab = HOME; route = HOME } else back() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(Halte.palette.page)) {
         Box(Modifier.weight(1f)) {
             AnimatedContent(
@@ -182,8 +209,13 @@ private fun HalteApp() {
                         ideas = ideas,
                         onAdd = { route = PICKER },
                         onEdit = { route = CONFIG + it },
-                        onToggle = { rule, on -> scope.launch { dao.upsertRule(rule.copy(enabled = on)) } },
+                        onToggle = { rule, on ->
+                            if (on) save(rule.copy(enabled = true, pausedUntil = 0))
+                            else pause(rule, appLabel(context, rule.packageName))
+                        },
                         onIdeas = { route = IDEAS },
+                        guards = guardsLine(protection, System.currentTimeMillis()),
+                        onGuards = { route = GUARDS },
                     )
                     r == STATS -> StatsScreen(
                         apps = apps.orEmpty(),
@@ -220,6 +252,41 @@ private fun HalteApp() {
                         onAdd = { scope.launch { dao.insertIdea(Idea(text = it)) } },
                         onRemove = { scope.launch { dao.deleteIdea(it) } },
                         onBack = back,
+                        instead = protection.insteadApps.mapNotNull { pkg -> apps?.firstOrNull { it.packageName == pkg } },
+                        onPickApp = { route = INSTEAD },
+                        onRemoveApp = { put(SettingKey.INSTEAD_APPS, (protection.insteadApps - it).joinToString(";")) },
+                    )
+                    r == INSTEAD -> PickerScreen(
+                        apps = apps,
+                        guarded = guarded + protection.insteadApps,
+                        onPick = {
+                            // Those that were uninstalled since make room.
+                            val kept = protection.insteadApps.filter { pkg -> apps.orEmpty().any { a -> a.packageName == pkg } }
+                            put(SettingKey.INSTEAD_APPS, (kept + it).take(MAX_INSTEAD).joinToString(";"))
+                            route = IDEAS
+                        },
+                        onBack = { route = IDEAS },
+                        title = "Ouvrir à la place",
+                        allTaken = "Aucune autre app à proposer.",
+                        example = "Livres, musique, podcasts…",
+                    )
+                    r == GUARDS -> GuardsScreen(
+                        protection = protection,
+                        onFocus = { put(SettingKey.FOCUS_UNTIL, "${System.currentTimeMillis() + it * 60_000L}") },
+                        onStopFocus = {
+                            easier = Easier("Arrêter la session focus", listOf(EasierChoice("Arrêter maintenant") {
+                                easier = null
+                                put(SettingKey.FOCUS_UNTIL, "0")
+                            }))
+                        },
+                        onRest = { rest ->
+                            val old = protection.rest
+                            val store = { easier = null; put(SettingKey.REST_HOURS, rest?.store().orEmpty()); Unit }
+                            if (old == null || rest?.covers(old) == true) store()
+                            else easier = Easier("Réduire les heures de repos", listOf(EasierChoice("Réduire quand même", store)))
+                        },
+                        onStrict = { put(SettingKey.STRICT_UNTIL, "${System.currentTimeMillis() + it * 86_400_000L}") },
+                        onBack = back,
                     )
                     r == PICKER -> PickerScreen(
                         apps = apps,
@@ -237,11 +304,25 @@ private fun HalteApp() {
                             icon = app?.icon ?: loadIcon(context, pkg),
                             initial = existing ?: AppRule.defaultsFor(pkg, label),
                             isNew = existing == null,
-                            onSave = { rule -> scope.launch { dao.upsertRule(rule) }; back() },
-                            onRemove = { scope.launch { dao.deleteRule(pkg) }; back() },
+                            onSave = { rule ->
+                                when {
+                                    existing == null || !isEasier(existing, rule) -> { save(rule); back() }
+                                    !rule.enabled -> pause(rule, label, back)
+                                    else -> easier = Easier("Alléger la règle de $label", listOf(
+                                        EasierChoice("Alléger quand même") { easier = null; save(rule); back() }
+                                    ))
+                                }
+                            },
+                            onRemove = {
+                                val remove = { easier = null; scope.launch { dao.deleteRule(pkg) }; back() }
+                                // Already paused: the wait has been done, but strict mode still holds.
+                                if (existing?.enabled == false && !protection.strictAt(System.currentTimeMillis())) remove()
+                                else easier = Easier("Retirer $label", listOf(EasierChoice("Retirer quand même", remove)))
+                            },
                             onBack = back,
                             shortsName = ShortVideos.nameFor(pkg),
                             shortcuts = remember(pkg) { Shortcuts.forApp(context, pkg) },
+                            usageOn = usageOn,
                             screenReadingOn = readScreen == "1",
                             onAllowScreenReading = { scope.launch { dao.putSetting(Setting(SettingKey.READ_SCREEN, "1")) } },
                         )
@@ -251,7 +332,19 @@ private fun HalteApp() {
         }
         if (Tab.entries.any { it.route == route }) TabBar(route) { tab = it; route = it }
     }
+        // On top of the page, so the changes being made there are still there when the user keeps the rule.
+        easier?.let { e ->
+            // Keeps taps from reaching the page underneath.
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) { EasierScreen(
+                e.what, e.choices,
+                strictUntil = protection.strictUntil.takeIf { protection.strictAt(System.currentTimeMillis()) },
+                onKeep = { easier = null },
+            ) }
+        }
+    }
 }
+
+private class Easier(val what: String, val choices: List<EasierChoice>)
 
 @Composable
 private fun TabBar(route: String, onSelect: (String) -> Unit) {

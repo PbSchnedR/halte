@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Halte</string>
-    <string name="accessibility_description">Halte détecte quand tu ouvres une app que tu as choisie, pour afficher une pause avant. Par défaut, il ne regarde pas ce qui s\'affiche à l\'écran. Si tu actives le blocage des vidéos courtes (Reels, Shorts, Spotlight) pour une app, il regarde l\'écran de cette app, seulement pour repérer ces vidéos. Il ne lit pas tes textes, n\'enregistre rien de ce qui s\'affiche, et rien ne quitte ton téléphone.</string>
+    <string name="accessibility_description">Halte détecte quand tu ouvres une app que tu as choisie, pour afficher une pause avant. Par défaut, il ne regarde pas ce qui s\'affiche à l\'écran. Si tu choisis de bloquer les vidéos courtes (Reels, Shorts, Spotlight) ou le fil suggéré d\'une app, il regarde l\'écran de cette app, seulement pour repérer ces parties, les cacher et ouvrir le fil de tes abonnements quand tu le demandes. Il ne lit pas tes textes, n\'enregistre rien de ce qui s\'affiche, et rien ne quitte ton téléphone.</string>
 </resources>

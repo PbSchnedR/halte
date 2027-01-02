@@ -63,7 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.halte.data.AppRule
 import app.halte.data.Challenge
+import app.halte.data.formatDuration
 import app.halte.shortcuts.Shortcut
+import app.halte.shorts.ScreenMap
 import app.halte.ui.components.AppIcon
 import app.halte.ui.components.CircleIconButton
 import app.halte.ui.components.HalteCard
@@ -79,7 +81,7 @@ import app.halte.ui.theme.HalteShapes
 private val TIMER_PRESETS = listOf(5, 10, 20, 30)
 private const val DEFAULT_INTERRUPT = 5
 
-private enum class ConfigDialog { NONE, CONSENT, REMOVE, LEAVE }
+private enum class ConfigDialog { NONE, CONSENT, CONSENT_FEED, REMOVE, LEAVE }
 
 /**
  * The rule of one app. Nothing is stored until the user saves, except the consent to screen reading,
@@ -100,6 +102,8 @@ fun ConfigScreen(
     shortcuts: List<Shortcut>,
     screenReadingOn: Boolean,
     onAllowScreenReading: () -> Unit,
+    /** Without it the time spent is unknown, and a daily limit cannot work. */
+    usageOn: Boolean,
 ) {
     val p = Halte.palette
     var enabled by rememberSaveable { mutableStateOf(initial.enabled) }
@@ -116,6 +120,8 @@ fun ConfigScreen(
         mutableIntStateOf(if (initial.interruptMinutes > 0) initial.interruptMinutes else DEFAULT_INTERRUPT)
     }
     var blockShorts by rememberSaveable { mutableStateOf(initial.blockShorts) }
+    var hideFeed by rememberSaveable { mutableStateOf(initial.hideFeed) }
+    var limit by rememberSaveable { mutableIntStateOf(initial.dailyLimitMinutes) }
     var showShortcuts by rememberSaveable { mutableStateOf(initial.showShortcuts) }
 
     /** The caller stores the consent in the background: do not wait for it to come back. */
@@ -126,6 +132,9 @@ fun ConfigScreen(
 
     val edited = initial.copy(
         enabled = enabled,
+        pausedUntil = if (enabled) 0 else initial.pausedUntil,
+        hideFeed = hideFeed,
+        dailyLimitMinutes = limit,
         challenges = challenges,
         timerSeconds = timer,
         askQuestion = ask,
@@ -137,6 +146,7 @@ fun ConfigScreen(
         blockShorts = blockShorts,
         showShortcuts = showShortcuts,
     )
+    val canHideFeed = ScreenMap.canHideFeed(initial.packageName)
     val selected = edited.challengeList.distinct()
     val dirty = edited != initial
     val valid = !ask || question.isNotBlank()
@@ -309,6 +319,34 @@ fun ConfigScreen(
                 }
             }
 
+            HalteCard {
+                SwitchRow(
+                    "Limite par jour",
+                    limit > 0,
+                    { limit = if (it) initial.dailyLimitMinutes.takeIf { m -> m > 0 } ?: 30 else 0 },
+                    subtitle = "Ensuite, $label reste fermée jusqu'au lendemain.",
+                )
+                AnimatedVisibility(limit > 0) {
+                    Column(Modifier.padding(top = 16.dp)) {
+                        Stepper(
+                            value = formatDuration(limit * 60_000L),
+                            onMinus = { limit = (limit - 5).coerceAtLeast(5) },
+                            onPlus = { limit = (limit + 5).coerceAtMost(240) },
+                            minusIcon = Icons.Rounded.Remove,
+                            plusIcon = Icons.Rounded.Add,
+                        )
+                    }
+                }
+                if (limit > 0 && !usageOn) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Halte ne connaît pas ton temps d'écran : autorise l'accès aux données d'utilisation dans l'onglet Stats.",
+                        style = Halte.type.bodySmall,
+                        color = p.danger,
+                    )
+                }
+            }
+
             if (shortsName != null) {
                 HalteCard {
                     SwitchRow(
@@ -317,10 +355,21 @@ fun ConfigScreen(
                         { on ->
                             if (on && !canReadScreen) { dialog = ConfigDialog.CONSENT } else { blockShorts = on }
                         },
-                        subtitle = "Le reste de $label marche comme d'habitude.",
+                        subtitle = "Leur icône est cachée aussi. Le reste de $label marche comme d'habitude.",
                     )
+                    if (canHideFeed) {
+                        CardDivider()
+                        SwitchRow(
+                            "Seulement mes abonnements",
+                            hideFeed,
+                            { on ->
+                                if (on && !canReadScreen) { dialog = ConfigDialog.CONSENT_FEED } else { hideFeed = on }
+                            },
+                            subtitle = "Cache le fil suggéré et Explorer. Un bouton ouvre le fil des comptes que tu suis.",
+                        )
+                    }
                     // The rule asks for it, but the consent is missing: say so instead of pretending.
-                    if (blockShorts && !canReadScreen) {
+                    if ((blockShorts || hideFeed) && !canReadScreen) {
                         Spacer(Modifier.height(12.dp))
                         Text(
                             "Rien n'est bloqué pour l'instant : tu n'as pas autorisé Halte à regarder l'écran.",
@@ -330,7 +379,7 @@ fun ConfigScreen(
                         Spacer(Modifier.height(10.dp))
                         PillButton(
                             "Autoriser",
-                            { dialog = ConfigDialog.CONSENT },
+                            { dialog = if (blockShorts) ConfigDialog.CONSENT else ConfigDialog.CONSENT_FEED },
                             kind = PillKind.Soft,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -393,10 +442,10 @@ fun ConfigScreen(
 
     when (dialog) {
         ConfigDialog.NONE -> Unit
-        ConfigDialog.CONSENT -> HalteDialog(
+        ConfigDialog.CONSENT, ConfigDialog.CONSENT_FEED -> HalteDialog(
             title = "Halte doit regarder l'écran",
             paragraphs = listOf(
-                "Pour repérer les ${shortsName.orEmpty()}, Halte doit regarder ce qui est affiché dans $label.",
+                (if (dialog == ConfigDialog.CONSENT) "Pour repérer les ${shortsName.orEmpty()}" else "Pour cacher le fil suggéré") + ", Halte doit regarder ce qui est affiché dans $label.",
                 "Rien n'est enregistré et rien ne quitte ton téléphone : Halte n'a pas accès à Internet.",
                 "Si $label change après une mise à jour, le blocage peut ne plus marcher.",
             ),
@@ -404,13 +453,13 @@ fun ConfigScreen(
             onConfirm = {
                 onAllowScreenReading()
                 justAllowed = true
-                blockShorts = true
+                if (dialog == ConfigDialog.CONSENT) blockShorts = true else hideFeed = true
                 dialog = ConfigDialog.NONE
             },
             dismiss = "Non merci",
             onDismiss = {
                 // Also turns it off when the rule asked for it without the consent.
-                blockShorts = false
+                if (dialog == ConfigDialog.CONSENT) blockShorts = false else hideFeed = false
                 dialog = ConfigDialog.NONE
             },
             onClose = { dialog = ConfigDialog.NONE },
@@ -631,6 +680,8 @@ private fun ruleSentence(label: String, rule: AppRule, shortsName: String?): Str
             rule.interruptMinutes > 1 -> add("Halte revient toutes les ${rule.interruptMinutes} min.")
         }
         if (rule.blockShorts && shortsName != null) add("Pas de $shortsName.")
+        if (rule.hideFeed && shortsName != null) add("Pas de fil suggéré.")
+        if (rule.dailyLimitMinutes > 0) add("${formatDuration(rule.dailyLimitMinutes * 60_000L)} par jour au plus.")
     }.joinToString(" ")
 }
 

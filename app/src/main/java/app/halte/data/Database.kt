@@ -41,6 +41,12 @@ data class AppRule(
     @ColumnInfo(defaultValue = "0") val blockShorts: Boolean = false,
     /** Offer to go straight to a useful part of the app from the pause screen. */
     @ColumnInfo(defaultValue = "1") val showShortcuts: Boolean = true,
+    /** Cover the suggested feed, leaving the way to the accounts the user follows. Same consent as [blockShorts]. */
+    @ColumnInfo(defaultValue = "0") val hideFeed: Boolean = false,
+    /** Once this many minutes are used, the app stays closed until tomorrow. 0 = no limit. */
+    @ColumnInfo(defaultValue = "0") val dailyLimitMinutes: Int = 0,
+    /** With [enabled] off: when to turn it back on by itself. 0 = never. */
+    @ColumnInfo(defaultValue = "0") val pausedUntil: Long = 0,
 ) {
     val challengeList: List<Challenge>
         get() = challenges.split(';').mapNotNull { name -> Challenge.entries.firstOrNull { it.name == name } }
@@ -94,6 +100,14 @@ object SettingKey {
     const val DAILY_GOAL = "daily_goal_minutes"
     /** "1" once the user agreed to let the service look at the screen to spot Reels and Shorts. */
     const val READ_SCREEN = "read_screen"
+    /** Until when (epoch ms) no rule may be made easier. */
+    const val STRICT_UNTIL = "strict_until"
+    /** Until when (epoch ms) every guarded app stays closed. */
+    const val FOCUS_UNTIL = "focus_until"
+    /** Hours when every guarded app stays closed, see [RestHours]. */
+    const val REST_HOURS = "rest_hours"
+    /** Packages to offer instead of a guarded app, separated by ';'. */
+    const val INSTEAD_APPS = "instead_apps"
 }
 
 /** Time spent in one app on one day. Kept here because the system forgets its own events after a few days. */
@@ -169,6 +183,15 @@ interface HalteDao {
     @Query("SELECT value FROM setting WHERE `key` = :key")
     suspend fun getSetting(key: String): String?
 
+    @Query("SELECT * FROM setting")
+    fun observeSettings(): Flow<List<Setting>>
+
+    @Query("SELECT * FROM setting")
+    suspend fun getSettings(): List<Setting>
+
+    @Query("UPDATE app_rule SET enabled = 1, pausedUntil = 0 WHERE enabled = 0 AND pausedUntil > 0 AND pausedUntil <= :now")
+    suspend fun endPauses(now: Long)
+
     @Upsert
     suspend fun putSetting(setting: Setting)
 
@@ -227,9 +250,18 @@ private val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** Suggested feed, daily limit, pauses that end by themselves. */
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN hideFeed INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN dailyLimitMinutes INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE app_rule ADD COLUMN pausedUntil INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [AppRule::class, OpenAttempt::class, Idea::class, Setting::class, DayUsage::class, DayResult::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class HalteDatabase : RoomDatabase() {
@@ -242,7 +274,7 @@ abstract class HalteDatabase : RoomDatabase() {
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, HalteDatabase::class.java, "halte.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(object : Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) = insertDefaultIdeas(db)
                 }).build().also { instance = it }
             }

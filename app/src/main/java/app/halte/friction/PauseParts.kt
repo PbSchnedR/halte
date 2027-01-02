@@ -66,8 +66,10 @@ internal fun PauseFrame(
             .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(icon, size = 56.dp)
-            Spacer(Modifier.width(14.dp))
+            if (icon != null) {
+                AppIcon(icon, size = 56.dp)
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(title, style = Halte.type.title, color = p.ink)
                 if (subtitle != null) Text(subtitle, style = Halte.type.bodySmall, color = p.pageMuted)

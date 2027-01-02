@@ -13,16 +13,22 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.halte.Diagnostics
 import app.halte.data.AppRule
 import app.halte.data.HalteDatabase
+import app.halte.data.Protection
 import app.halte.data.SettingKey
 import app.halte.data.UsageTime
+import app.halte.data.lockOf
+import app.halte.data.startOfDayMillis
 import app.halte.friction.FrictionActivity
+import app.halte.shorts.Covers
 import app.halte.shorts.FeedDetector
 import app.halte.shorts.FeedDetector.Sight
+import app.halte.shorts.ScreenMap
 import app.halte.shorts.ShortVideos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -38,8 +44,9 @@ import kotlinx.coroutines.withContext
 /**
  * Watches which app comes to the foreground and puts the friction screen in front of guarded apps,
  * when they open and again after a while if the user asked to be interrupted.
- * Only listens to window-state changes. The one exception is an app whose short videos the user asked to block,
- * after agreeing to it: while that app is in front, its screen is checked for the video player (see [FeedDetector]).
+ * Only listens to window-state changes. The one exception is an app whose short videos or suggested feed the user
+ * asked to block, after agreeing to it: while that app is in front, its screen is checked for the video player
+ * (see [FeedDetector]) and for the parts to cover (see [ScreenMap]).
  *
  * The rule is: a guarded app in front without a session (see [OpenSessions]) gets a pause.
  * Nothing depends on having seen the user leave, because some launchers do not always report it.
@@ -66,6 +73,16 @@ class LaunchWatcherService : AccessibilityService() {
     private val feedDetector = FeedDetector()
     private var looking: Job? = null
     private var lookAgain = false
+
+    private var protection = Protection()
+    /** Time used today by the apps with a daily limit, read now and then. */
+    private var usedToday = emptyMap<String, Long>()
+    private var usedReadAt = 0L
+
+    private val covers by lazy { Covers(this, ::openFollowing) }
+    private var covering: Job? = null
+    private var coverAgain = false
+    private var openingFollowing = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -96,8 +113,9 @@ class LaunchWatcherService : AccessibilityService() {
                 }
             }
             scope.launch {
-                HalteDatabase.get(this@LaunchWatcherService).dao().observeSetting(SettingKey.READ_SCREEN).collect {
-                    mayReadScreen = it == "1"
+                HalteDatabase.get(this@LaunchWatcherService).dao().observeSettings().collect { all ->
+                    mayReadScreen = all.any { it.key == SettingKey.READ_SCREEN && it.value == "1" }
+                    protection = Protection.of(all)
                     updateListening()
                 }
             }
@@ -106,6 +124,7 @@ class LaunchWatcherService : AccessibilityService() {
                 while (true) {
                     delay(TICK_MS)
                     try {
+                        HalteDatabase.get(this@LaunchWatcherService).dao().endPauses(System.currentTimeMillis())
                         if (rules.isNotEmpty()) tick()
                     } catch (e: CancellationException) {
                         throw e
@@ -120,7 +139,10 @@ class LaunchWatcherService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         try {
             handle(event)
-            if (listeningToContent && event.packageName?.toString() == front) lookForShorts()
+            if (listeningToContent && event.packageName?.toString() == front) {
+                lookForShorts()
+                updateCovers()
+            }
         } catch (e: Exception) {
             Diagnostics.record(this, "Service : événement ${event.packageName}", e)
         }
@@ -148,6 +170,7 @@ class LaunchWatcherService : AccessibilityService() {
 
     private fun onFront(pkg: String) {
         front = pkg
+        if (!hidesSomething(pkg)) covers.clear()
         updateListening()
         if (pkg == launcher) return OpenSessions.endAll()
         OpenSessions.leaveAllBut(pkg)
@@ -186,9 +209,16 @@ class LaunchWatcherService : AccessibilityService() {
         val top = topPackage(RECENT_MS)
         if (top != null && top != packageName && top !in OVERLAY_PACKAGES && front == before) onFront(top)
 
+        readUsedToday()
         val now = System.currentTimeMillis()
         OpenSessions.active.value.forEach { (pkg, session) ->
-            if (rules[pkg] == null) return@forEach OpenSessions.end(pkg)
+            val rule = rules[pkg] ?: return@forEach OpenSessions.end(pkg)
+            if (session.leftAt == null && FrictionActivity.resumedFor != pkg && lockOf(rule, protection, usedToday[pkg]) != null) {
+                front = pkg
+                OpenSessions.end(pkg)
+                // The screen finds out by itself that the app is closed for now.
+                return@forEach show(pkg)
+            }
             // The "short videos blocked" screen is up: the interruption can wait until the user is back in the app.
             if (FrictionActivity.resumedFor == pkg) return@forEach
             if (session.leftAt == null && session.interruptAt != null && session.interruptAt <= now) {
@@ -201,9 +231,19 @@ class LaunchWatcherService : AccessibilityService() {
         OpenSessions.dropExpired()
     }
 
+    /** Going through a day of events takes a moment, so not at every tick. */
+    private suspend fun readUsedToday() {
+        val limited = rules.values.any { it.dailyLimitMinutes > 0 && it.packageName == front }
+        val now = SystemClock.elapsedRealtime()
+        if (!limited || usedReadAt > 0 && now - usedReadAt < USED_MS) return
+        usedReadAt = now
+        usedToday = withContext(Dispatchers.IO) { UsageTime.foreground(applicationContext, startOfDayMillis()) }
+    }
+
     /** Shows the friction screen, and makes sure it really came up: the system can drop the request. */
     private fun show(pkg: String, interruptedSince: Long? = null, shorts: Boolean = false) {
         if (FrictionActivity.resumedFor == pkg) return
+        covers.clear()
         val askedAt = System.currentTimeMillis()
         val intent = FrictionActivity.intent(this, pkg, interruptedSince, shorts)
         startActivity(intent)
@@ -220,9 +260,14 @@ class LaunchWatcherService : AccessibilityService() {
     private fun blocksShorts(pkg: String) =
         mayReadScreen && rules[pkg]?.blockShorts == true && ShortVideos.nameFor(pkg) != null
 
-    /** Asks the system for screen changes only while an app with blocked short videos is in front. */
+    private fun hidesFeed(pkg: String) =
+        mayReadScreen && rules[pkg]?.hideFeed == true && ScreenMap.canHideFeed(pkg)
+
+    private fun hidesSomething(pkg: String) = blocksShorts(pkg) || hidesFeed(pkg)
+
+    /** Asks the system for screen changes only while an app with something to block is in front. */
     private fun updateListening() {
-        val wanted = front?.let(::blocksShorts) ?: false
+        val wanted = front?.let(::hidesSomething) ?: false
         if (wanted == listeningToContent) return
         // Must never cost a pause: this runs on the way to showing one.
         try {
@@ -239,10 +284,89 @@ class LaunchWatcherService : AccessibilityService() {
         }
     }
 
-    /** The app in front, if its short videos are blocked and the user is really in it, past the pause. */
-    private fun shortsTarget(): String? = front?.takeIf {
-        val session = OpenSessions.active.value[it]
-        blocksShorts(it) && session != null && session.leftAt == null && FrictionActivity.resumedFor == null
+    /** True when the user is really in [pkg], past the pause. */
+    private fun isInside(pkg: String): Boolean {
+        val session = OpenSessions.active.value[pkg]
+        return session != null && session.leftAt == null && FrictionActivity.resumedFor == null
+    }
+
+    /** The app in front, if its short videos are blocked. */
+    private fun shortsTarget(): String? = front?.takeIf { blocksShorts(it) && isInside(it) }
+
+    private fun coverTarget(): String? = front?.takeIf { hidesSomething(it) && isInside(it) && !openingFollowing }
+
+    /**
+     * Keeps the covers over what the user does not want to see. While some are up it also looks on its own now and
+     * then: a cover must never stay behind over another screen.
+     */
+    private fun updateCovers() {
+        coverAgain = true
+        if (covering?.isActive == true) return
+        covering = scope.launch {
+            try {
+                while (coverAgain || covers.visible) {
+                    coverAgain = false
+                    val pkg = coverTarget()
+                    if (pkg == null) {
+                        covers.clear()
+                        break
+                    }
+                    val spots = withContext(Dispatchers.Default) {
+                        rootInActiveWindow?.let { ScreenMap.spots(it, pkg, packageName, blocksShorts(pkg), hidesFeed(pkg)) }
+                    }
+                    // Null: between two screens, or a finger on the cover itself. Nothing has changed then.
+                    if (coverTarget() != pkg) covers.clear() else if (spots != null) covers.show(pkg, spots)
+                    for (i in 1..COVER_IDLE_MS / COVER_MS) {
+                        delay(COVER_MS)
+                        if (coverAgain) break
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                covers.clear()
+                Diagnostics.record(this@LaunchWatcherService, "Service : masquage", e)
+                delay(10_000)
+            }
+        }
+    }
+
+    /** Instagram has no link to the accounts the user follows: open its own menu and choose for them. */
+    private fun openFollowing() {
+        val pkg = coverTarget() ?: return
+        openingFollowing = true
+        scope.launch {
+            try {
+                val opened = withContext(Dispatchers.Default) {
+                    if (rootInActiveWindowOf(pkg)?.let(ScreenMap::openMenu) != true) return@withContext false
+                    repeat(12) {
+                        delay(150)
+                        if (rootInActiveWindowOf(pkg)?.let(ScreenMap::chooseFollowing) == true) return@withContext true
+                    }
+                    false
+                }
+                if (opened) delay(900)
+                else Toast.makeText(
+                    this@LaunchWatcherService, "Touche le logo Instagram en haut, puis « Suivis ».", Toast.LENGTH_LONG
+                ).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diagnostics.record(this@LaunchWatcherService, "Service : fil des abonnements", e)
+            } finally {
+                openingFollowing = false
+                updateCovers()
+            }
+        }
+    }
+
+    /** The button just pressed is in Halte's own window, which may still be the active one for a moment. */
+    private suspend fun rootInActiveWindowOf(pkg: String): AccessibilityNodeInfo? {
+        repeat(6) {
+            rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+            delay(80)
+        }
+        return null
     }
 
     /** Called for every screen change, so the looks are spaced out. A change during the wait gets a last look. */
@@ -345,6 +469,7 @@ class LaunchWatcherService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         running = false
+        covers.clear()
         return super.onUnbind(intent)
     }
 
@@ -364,6 +489,9 @@ class LaunchWatcherService : AccessibilityService() {
         private const val LOOK_MS = 200L
         private const val CONFIRM_MS = 250L
         private const val COOLDOWN_MS = 800L
+        private const val COVER_MS = 100L
+        private const val COVER_IDLE_MS = 600L
+        private const val USED_MS = 20_000L
         /** Longer than a tick, so no app switch falls between two looks. */
         private const val RECENT_MS = 10_000L
 

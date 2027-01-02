@@ -19,7 +19,9 @@ import app.halte.data.HalteDao
 import app.halte.data.HalteDatabase
 import app.halte.data.OpenAttempt
 import app.halte.data.Outcome
+import app.halte.data.Protection
 import app.halte.data.UsageTime
+import app.halte.data.lockOf
 import app.halte.data.startOfDayMillis
 import app.halte.service.OpenSessions
 import app.halte.shorts.ShortVideos
@@ -50,6 +52,9 @@ class FrictionActivity : ComponentActivity() {
 
     /** The user is in the app and ran into its short videos. Nothing to decide, nothing to count. */
     private var shorts = false
+
+    /** The app is closed for now: there was no choice to make, so nothing to count. */
+    private var locked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // onNewIntent() restarts this screen for something else: then nothing may carry over from the previous one.
@@ -85,7 +90,14 @@ class FrictionActivity : ComponentActivity() {
         val loaded by produceState<PauseData?>(null) {
             value = withContext(Dispatchers.IO) {
                 val rule = dao.getRule(targetPkg) ?: AppRule(targetPkg)
+                val protection = Protection.of(dao.getSettings())
+                val used = if (rule.dailyLimitMinutes > 0 && UsageTime.hasAccess(this@FrictionActivity)) {
+                    UsageTime.foreground(this@FrictionActivity, startOfDayMillis())[targetPkg] ?: 0L
+                } else null
+                val lock = lockOf(rule, protection, used)
+                locked = lock != null
                 PauseData(
+                    lock = lock,
                     rule = rule,
                     // +1: this attempt is only saved once the user decides.
                     attemptToday = dao.countAttemptsSince(targetPkg, startOfDayMillis()) + 1,
@@ -103,8 +115,13 @@ class FrictionActivity : ComponentActivity() {
                 } else null
             }
         }
+        val instead = instead(dao)
         var celebrating by rememberSaveable { mutableStateOf<Int?>(null) }
 
+        val lock = loaded?.lock
+        if (lock != null) return LockedScreen(
+            label, icon, lock, loaded?.rule?.dailyLimitMinutes ?: 0, instead, ::openInstead, ::goHome,
+        )
         val count = celebrating
         if (count != null) {
             Celebrate(count)
@@ -115,10 +132,23 @@ class FrictionActivity : ComponentActivity() {
                 data = loaded,
                 usageTodayMs = usage,
                 onAnswer = { answer = it },
+                instead = instead,
                 onOpen = ::open,
+                onInstead = ::openInstead,
                 onAbandon = { abandon(celebrate = true) { celebrating = it } },
             )
         }
+    }
+
+    /** Empty until read: icons are slow to load, and the pause must not wait for them. */
+    @Composable
+    private fun instead(dao: HalteDao): List<InsteadApp> {
+        val apps by produceState(emptyList<InsteadApp>()) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { insteadApps(applicationContext, dao, Protection.of(dao.getSettings())) }.getOrDefault(emptyList())
+            }
+        }
+        return apps
     }
 
     @Composable
@@ -140,6 +170,8 @@ class FrictionActivity : ComponentActivity() {
             chosenMinutes = chosen,
             timerSeconds = rule?.timerSeconds ?: 0,
             nextMinutes = nextMinutes,
+            instead = instead(dao),
+            onInstead = ::openInstead,
             onStop = ::goHome,
             onContinue = { backToApp(nextMinutes, since) },
         )
@@ -240,6 +272,16 @@ class FrictionActivity : ComponentActivity() {
         }
     }
 
+    /** Turning to another app is giving up on this one. */
+    private fun openInstead(pkg: String) {
+        if (isFinishing) return
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        record(Outcome.ABANDONED)
+        OpenSessions.quiet()
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
+    }
+
     private fun goHome() {
         if (isFinishing) return
         OpenSessions.quiet()
@@ -252,7 +294,7 @@ class FrictionActivity : ComponentActivity() {
     }
 
     /** Interruptions and blocked videos are not openings, so they stay out of the stats. */
-    private fun record(outcome: String, unlessShownAgain: Boolean = false) = if (decided || interruptedSince != null || shorts) null else {
+    private fun record(outcome: String, unlessShownAgain: Boolean = false) = if (decided || interruptedSince != null || shorts || locked) null else {
         decided = true
         val attempt = OpenAttempt(
             packageName = targetPkg,

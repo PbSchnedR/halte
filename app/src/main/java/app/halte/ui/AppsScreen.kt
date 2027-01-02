@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
@@ -65,6 +66,8 @@ fun AppsScreen(
     onEdit: (String) -> Unit,
     onToggle: (AppRule, Boolean) -> Unit,
     onIdeas: () -> Unit,
+    guards: String,
+    onGuards: () -> Unit,
 ) {
     val p = Halte.palette
     val byPkg = apps.associateBy { it.packageName }
@@ -107,6 +110,7 @@ fun AppsScreen(
             }
         }
 
+        item(key = "guards") { GuardsBlock(guards, onGuards) }
         item(key = "ideas") { IdeasBlock(ideas, onIdeas) }
     }
 }
@@ -218,6 +222,25 @@ private fun EmptyApps(onAdd: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
         PillButton("Choisir une app", onAdd, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun GuardsBlock(line: String, onGuards: () -> Unit) {
+    val p = Halte.palette
+    Surface(
+        onClick = onGuards, shape = HalteShapes.card, color = p.primary, contentColor = p.onPrimary,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Lock, container = p.onPrimary, tint = p.primary)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Garde-fous", style = Halte.type.title, color = p.onPrimary)
+                Text(line, style = Halte.type.bodySmall, color = p.onPrimary)
+            }
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = p.onPrimary)
+        }
     }
 }
 
